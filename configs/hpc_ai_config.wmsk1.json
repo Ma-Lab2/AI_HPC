@@ -1,0 +1,14 @@
+{
+  "cluster": "wmsk1",
+  "cluster_label": "生科一号",
+  "quota_tool": "/gpfs/share/tools/quota",
+  "connection_mode": "wsl_ssh",
+  "control_persist": "24h",
+  "user": "2301110320",
+  "login_host": "wmsk1-login.pku.edu.cn",
+  "data_host": "wmsk1-data.pku.edu.cn",
+  "data_probe_token": "sk1-data",
+  "login_probe_token": "sk1-login",
+  "hpc_tcp_port": 22,
+  "hpc_tcp_timeout_sec": 5
+}

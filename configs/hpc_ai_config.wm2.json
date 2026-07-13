@@ -1,0 +1,18 @@
+{
+  "cluster": "wm2",
+  "cluster_label": "未名二号",
+  "quota_tool": "/lustre/tools/quota",
+  "connection_mode": "wsl_ssh",
+  "control_persist": "24h",
+  "user": "2301110320",
+  "login_host": "wm2-login.pku.edu.cn",
+  "data_host": "wm2-data.pku.edu.cn",
+  "data_probe_token": "wm2-data",
+  "login_probe_token": "wm2-login",
+  "hpc_endpoints": {
+    "login_ip": "115.27.162.34",
+    "data_ip": "115.27.162.40"
+  },
+  "hpc_tcp_port": 22,
+  "hpc_tcp_timeout_sec": 5
+}

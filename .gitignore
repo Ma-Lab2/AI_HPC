@@ -1,0 +1,27 @@
+# Local runtime / secrets
+tmp/
+tmp_*
+*.dpapi
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Connection stability test output
+tests/connection_stability/results/
+
+# Demo / smoke artifacts
+demos/connection_smoke/results/
+
+# WSL endpoint caches (machine-local)
+endpoints_*.json
+path_cache_*.json
+
+# OTP timing snapshots (machine-local)
+otp_timing.json
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*~

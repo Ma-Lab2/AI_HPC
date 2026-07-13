@@ -1,0 +1,14 @@
+{
+  "cluster": "wm1",
+  "cluster_label": "未名一号",
+  "quota_tool": "/gpfs/share/tools/quota",
+  "connection_mode": "wsl_ssh",
+  "control_persist": "24h",
+  "user": "2301110320",
+  "login_host": "wm1-login.pku.edu.cn",
+  "data_host": "wm1-data.pku.edu.cn",
+  "data_probe_token": "wm1-data",
+  "login_probe_token": "wm1-login",
+  "hpc_tcp_port": 22,
+  "hpc_tcp_timeout_sec": 5
+}

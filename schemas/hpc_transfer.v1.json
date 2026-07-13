@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.ai_hpc/schemas/hpc_transfer.v1.json",
+  "title": "hpc_transfer.v1",
+  "description": "Transfer manifest for case roots. Owned by AI_HPC; solver repos fill instances as hpc_transfer.toml.",
+  "type": "object",
+  "required": ["schema_version", "upload", "download_default"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest schema major version. Must be 1 for this document."
+    },
+    "upload": {
+      "type": "array",
+      "description": "Files/dirs to upload relative to the case root (or absolute local paths). remote is relative to the remote job root.",
+      "items": { "$ref": "#/$defs/transfer_item" }
+    },
+    "download_default": {
+      "description": "Default fetch set after a stage succeeds. Prefer a stage map (test/run/...). A flat array is allowed and means the same list for every stage.",
+      "oneOf": [
+        {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/transfer_item" }
+          }
+        },
+        {
+          "type": "array",
+          "items": { "$ref": "#/$defs/transfer_item" }
+        }
+      ]
+    },
+    "download_optional": {
+      "description": "Optional on-demand fetch patterns. Same shape as download_default (stage map or flat array). May be empty or omitted.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/transfer_item" }
+          }
+        },
+        {
+          "type": "array",
+          "items": { "$ref": "#/$defs/transfer_item" }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "transfer_item": {
+      "type": "object",
+      "required": ["local", "remote"],
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Local path relative to case root, or absolute. Globs allowed for download entries."
+        },
+        "remote": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path relative to the remote job/case root. Globs allowed for download entries."
+        }
+      }
+    }
+  }
+}

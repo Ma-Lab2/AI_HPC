@@ -1,0 +1,53 @@
+# Example hpc_transfer.toml (schema_version = 1)
+# Place at: <case_root>/hpc_transfer.toml
+# Validate:
+#   .\scripts\validate-manifest.ps1 -ManifestPath <case_root>\hpc_transfer.toml
+
+schema_version = 1
+
+# Flat upload list (same for test and run in v1).
+[[upload]]
+local = "smilei_input.py"
+remote = "smilei_input.py"
+
+[[upload]]
+local = "test.sh"
+remote = "test.sh"
+
+[[upload]]
+local = "run.sh"
+remote = "run.sh"
+
+[[upload]]
+local = "summary.sh"
+remote = "summary.sh"
+
+[[upload]]
+local = "plot_case.py"
+remote = "plot_case.py"
+
+# Stage-keyed default downloads (preferred).
+[[download_default.test]]
+local = "preflight.json"
+remote = "preflight.json"
+
+[[download_default.test]]
+local = "smilei-test.out"
+remote = "smilei-test-*.out"
+
+[[download_default.run]]
+local = "case_summary.json"
+remote = "case_summary.json"
+
+[[download_default.run]]
+local = "run_job_completion.json"
+remote = "run_job_completion.json"
+
+[[download_default.run]]
+local = "case_summary_assets"
+remote = "case_summary_assets"
+
+# Optional on-demand pulls (may be empty).
+[[download_optional.run]]
+local = "pics"
+remote = "pics_*"
