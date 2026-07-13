@@ -8,41 +8,57 @@
 
 | 项 | 状态 |
 |----|------|
-| 计划文档 | 已创建 |
-| 阶段 A（R2 清理） | 进行中 |
-| 阶段 B（测试套件 + O2 埋点） | 待开始 |
-| 阶段 C（git + GitHub） | 待 S1/S2/S5 门禁通过 |
-| S1/S2/S5 实测 | 未跑（需本机校园网 + OTP） |
+| 阶段 A（R2 清理） | **已完成** |
+| 阶段 B（测试套件 + O2 埋点） | **已完成** |
+| 阶段 C（git） | **已 init + 首次 commit**（`d9cf0dd`） |
+| 阶段 C（GitHub push） | **阻塞** — 等待 S1/S2/S5 门禁 |
+| S1/S2/S5 实测 | **未跑** — 当前网络 banner 探测失败 |
 | S6 实测 | 未跑（后期） |
 
-**当前阻塞**：无（实施中）
+### 当前阻塞
+
+`doctor` 显示 wm2 两端 **tcp=ok banner=fail**（WLAN + Anycast VPN 均在）。需先恢复 HPC 网络路径后再跑门禁：
+
+```powershell
+.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action repair-routes-elevated
+.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action probe-network
+```
+
+确认 banner 通过后，再跑：
+
+```powershell
+.\tests\connection_stability\run_matrix.ps1 -Phase core -Cluster wm2
+```
 
 ---
 
 ## 后续
 
-1. 完成阶段 A：删跨仓引用、`connection_smoke`、`.gitignore`、`consumer_contract.md`
-2. 完成阶段 B：`tests/connection_stability/` + OTP O2 时间戳
-3. 本机跑门禁：`.\tests\connection_stability\run_matrix.ps1 -Phase core`
-4. S1+S2+S5 全绿 → `git init`、首次 commit、推 `AI_HPC` 私人仓
-5. S6 全绿 → `git tag v0.1-stable`
+1. **恢复网络**：`repair-routes-elevated` → `probe-network` banner 双 ok
+2. **跑 core 门禁**：S1 → S2 → S5 全 `pass: true`（报告在 `tests/connection_stability/results/`）
+3. **推 GitHub**（G2 首次 push 条件满足后）：
+
+```powershell
+cd D:\code\AI_HPC
+gh repo create AI_HPC --private --source=. --remote=origin --push
+# 若远程已存在：git remote add origin https://github.com/SphericalChicken320/AI_HPC.git && git push -u origin master
+```
+
+4. **后期**：`run_matrix.ps1 -Phase full`（S6）通过后 `git tag v0.1-stable && git push --tags`
 
 ### 验收门槛（摘要）
 
 | 指标 | 门槛 |
 |------|------|
 | VPN 热切换（S5） | 30s 内恢复，`otp_popup_count = 0` |
-| OTP 提交后（O2） | ≤5s；UI/CLI 反馈 ≤0.5s |
+| OTP 提交后（O2） | ≤5s；反馈 ≤0.5s |
 | 首次 push 门禁 | S1 + S2 + S5 pass |
 | tag 门禁 | S6 pass |
 
-### 跑测试
+### 快速 smoke（单集群）
 
 ```powershell
-cd D:\code\AI_HPC
-.\tests\connection_stability\run_matrix.ps1 -Phase core    # S1→S2→S5
-.\tests\connection_stability\run_matrix.ps1 -Phase full   # 含 S6
-.\demos\connection_smoke\validate.ps1 -Cluster wm2       # 快速 smoke
+.\demos\connection_smoke\validate.ps1 -Cluster wm2
 ```
 
 ---
@@ -50,38 +66,27 @@ cd D:\code\AI_HPC
 ## 归档（已拍板决策）
 
 <details>
-<summary>点击展开 — grilling 结论（2026-07-13）</summary>
+<summary>点击展开 — grilling 结论 + 已完成实施（2026-07-13）</summary>
 
 | # | 议题 | 结论 |
 |---|------|------|
-| Q1 | VPN 热切换 | **B**：可短暂断，30s 恢复，零 OTP |
-| Q2 | 测试矩阵 | 前期 S1+S2+S5；后期 S6；不测 S3/S4 |
-| Q3 | OTP 响应 | **O2**：提交后 ≤5s，反馈 ≤0.5s |
+| Q1 | VPN 热切换 | **B**：30s 恢复，零 OTP |
+| Q2 | 测试矩阵 | 前期 S1+S2+S5；后期 S6 |
+| Q3 | OTP 响应 | **O2** ≤5s，反馈 ≤0.5s |
 | Q4 | 仓边界 | **R2** |
 | Q5 | 测试形态 | **T1** 半自动 |
 | Q6 | Git 门禁 | **G2** |
-| Q7 | 远程仓 | 私人仓 **AI_HPC** |
-| Q8 | 外仓接入 | **I1+I2**（`AI_HPC_ROOT` + 各仓 `hpc_config.toml`） |
+| Q7 | 远程仓 | 私人仓 **AI_HPC**（`SphericalChicken320/AI_HPC`） |
+| Q8 | 外仓接入 | **I1+I2** |
 
-### R2 清理范围
+### 已交付文件
 
-- 删 `examples/workspace_paths.example.toml`、README 跨仓链接
-- 新增 `demos/connection_smoke/`（无 Slurm）
-- 保留 `schemas/hpc_transfer.v1.*`
-- 新增 `docs/consumer_contract.md`
-- `tmp/`、`tests/connection_stability/results/` → `.gitignore`
-
-### 测试场景
-
-| 代号 | 场景 |
-|------|------|
-| S1 | 校园 WLAN，VPN 关 |
-| S2 | 校园 WLAN + Anycast VPN |
-| S5 | 已有 healthy 会话时 toggle VPN |
-| S6 | wm1+wmsk1+wm2 并行会话后再 S5 |
+- 删除：`examples/workspace_paths.example.toml`、`demos/connection_demo/`
+- 新增：`demos/connection_smoke/`、`tests/connection_stability/`、`docs/consumer_contract.md`、`.gitignore`
+- 修改：`hpc_ssh_interactive.py`（O2 时间戳）、`hpc_session_lib.ps1`、`hpc_wsl.ps1`（弹窗计数）、`README.md`
 
 </details>
 
 ---
 
-*最后更新：2026-07-13 — 计划创建，实施启动*
+*最后更新：2026-07-13 — 代码已 commit，等待本机网络门禁 + GitHub push*
