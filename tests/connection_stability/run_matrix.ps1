@@ -17,9 +17,9 @@ $failures = @()
 Write-Host "=== connection_stability matrix (phase=$Phase, cluster=$Cluster) ===" -ForegroundColor Green
 
 $coreScenarios = @(
-    @{ Id = "S1"; Script = "S1_campus_no_vpn.ps1" }
-    @{ Id = "S2"; Script = "S2_campus_anycast_vpn.ps1" }
-    @{ Id = "S5"; Script = "S5_vpn_hot_toggle.ps1" }
+    @{ Id = "S1"; Script = "S1_campus_no_vpn.ps1"; ClusterArg = $true }
+    @{ Id = "S2"; Script = "S2_campus_anycast_vpn.ps1"; ClusterArg = $true }
+    @{ Id = "S5"; Script = "S5_vpn_hot_toggle.ps1"; ClusterArg = $true }
 )
 $fullScenarios = $coreScenarios + @(
     @{ Id = "S6"; Script = "S6_tri_cluster.ps1"; ClusterArg = $false }

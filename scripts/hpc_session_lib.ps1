@@ -319,7 +319,12 @@ function Remove-StaleControlSocket {
 }
 
 function Invoke-HpcInteractiveMaster {
-    param([Parameter(Mandatory = $true)][string]$Spec)
+    param(
+        [Parameter(Mandatory = $true)][string]$Spec,
+        [string]$HostLabel = "",
+        [string]$ProbeMarker = "",
+        [string]$ProbeHostToken = ""
+    )
 
     $helper = Convert-ToWslPath (Join-Path $script:HpcScriptsRoot "hpc_ssh_interactive.py")
     $plainPassword = Get-StoredPasswordPlaintext
@@ -327,13 +332,24 @@ function Invoke-HpcInteractiveMaster {
     $oldWslEnv = $env:WSLENV
     $oldTimingPath = $env:HPC_OTP_TIMING_PATH
     $timingPath = Get-HpcOtpTimingPath
+    $helperArgs = @(
+        "--spec", $Spec,
+        "--control-path", "~/.ssh/pku_hpc_cm/%r@%h:%p",
+        "--persist", $script:HpcControlPersist
+    )
+    if (-not [string]::IsNullOrWhiteSpace($HostLabel)) {
+        $helperArgs += @("--host-label", $HostLabel)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ProbeMarker)) {
+        $helperArgs += @("--probe-marker", $ProbeMarker, "--probe-host-token", $ProbeHostToken)
+    }
     try {
         $env:HPC_OTP_TIMING_PATH = (Convert-ToWslPath $timingPath)
         $env:HPC_SSH_PASSWORD = $plainPassword
         $entries = @($oldWslEnv -split ":" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         if ($entries -notcontains "HPC_SSH_PASSWORD") { $entries += "HPC_SSH_PASSWORD" }
         $env:WSLENV = $entries -join ":"
-        & wsl.exe -- python3 $helper --spec $Spec --control-path "~/.ssh/pku_hpc_cm/%r@%h:%p" --persist $script:HpcControlPersist
+        & wsl.exe -- python3 $helper @helperArgs
         if ($LASTEXITCODE -ne 0) {
             throw "Interactive SSH setup failed for $Spec with exit code $LASTEXITCODE"
         }
@@ -366,40 +382,18 @@ function Connect-HpcSessionHost {
     Write-Host ">>> When you see 'Verification code:', type the 6-digit OTP and press Enter" -ForegroundColor Yellow
     Write-Host ""
 
+    $probe = Get-HpcHostProbeMarker -HostRole $HostRole
     if (Test-Path -LiteralPath $script:HpcCredentialPath -PathType Leaf) {
-        Invoke-HpcInteractiveMaster -Spec $info.Spec
+        Invoke-HpcInteractiveMaster -Spec $info.Spec `
+            -HostLabel $info.HostName `
+            -ProbeMarker $probe.Marker `
+            -ProbeHostToken $probe.ExpectedHostToken
     }
     else {
         Invoke-WslQuiet "ssh $script:HpcSshControlOptions -MNf $(Quote-Bash $info.Spec)"
-    }
-
-    # Fast path after OTP: one WSL round-trip (control check + remote probe).
-    Write-Host ">>> OTP accepted - verifying ControlMaster + probe..." -ForegroundColor Cyan
-    $probe = Get-HpcHostProbeMarker -HostRole $HostRole
-    $remoteCmd = "echo $($probe.Marker); hostname"
-    $verifyCmd = "mkdir -p ~/.ssh/pku_hpc_cm && " +
-        "ssh $script:HpcSshControlOptions -O check $(Quote-Bash $info.Spec) >/dev/null 2>&1 && " +
-        "timeout 5 ssh $script:HpcSshControlOptions $(Quote-Bash $info.Spec) $(Quote-Bash $remoteCmd) 2>/dev/null"
-    $output = (wsl.exe -- bash -lc $verifyCmd 2>&1 | Out-String).Trim()
-    if (($LASTEXITCODE -ne 0) -or
-        ($output -notmatch [regex]::Escape($probe.Marker)) -or
-        ($output -notmatch $probe.ExpectedHostToken)) {
-        # One short retry: ControlMaster sometimes needs a beat to settle.
-        Start-Sleep -Milliseconds 150
-        $output = (wsl.exe -- bash -lc $verifyCmd 2>&1 | Out-String).Trim()
-        if (($LASTEXITCODE -ne 0) -or
-            ($output -notmatch [regex]::Escape($probe.Marker)) -or
-            ($output -notmatch $probe.ExpectedHostToken)) {
+        if (-not (Test-HpcHostSessionReady -HostRole $HostRole)) {
             throw "Session is not ready for $($info.Label). ControlMaster or remote probe failed."
         }
-    }
-
-    $readyMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    $submitted = @(Read-HpcOtpTimingEvents | Where-Object { $_.event -eq "otp_submitted" })
-    if ($submitted.Count -gt 0) {
-        $lastSubmitted = $submitted[-1]
-        $o2Seconds = ($readyMs - [int64]$lastSubmitted.unix_ms) / 1000.0
-        Write-HpcOtpTimingEvent -Event "host_ready" -HostLabel $info.HostName -O2Seconds $o2Seconds
     }
 }
 

@@ -12,30 +12,38 @@
 | 阶段 B（测试套件 + O2 埋点） | **已完成** |
 | 阶段 C（git） | **已 init + 首次 commit**（`d9cf0dd`） |
 | 阶段 C（GitHub push） | **阻塞** — 等待 S1/S2/S5 门禁 |
-| S1/S2/S5 实测 | **未跑** — 当前网络 banner 探测失败 |
+| 网络路径（wm2 banner） | **已恢复** — `repair-routes-elevated` 后 login/data 双 ok |
+| S1/S2/S5 实测 | **未跑** — 需人工配合 VPN 状态 + OTP 弹窗 |
+| O2 体验优化 | **已改** — 见下方「本轮变更」 |
 | S6 实测 | 未跑（后期） |
+
+### 本轮变更（2026-07-13 晚）
+
+OTP 弹窗「输入后响应慢」已做三处优化：
+
+1. **反馈时机修正**：`otp_feedback` 改为服务器首次响应后记录（不再与 Enter 同时打点）
+2. **渐进提示**：Enter 后即时显示 `Verifying OTP...`；服务器响应后 `OTP accepted, establishing session...`；probe 时 `Running connection check...`；成功 `Host ready.`；等待超过 1s 显示 `Waiting for server...`
+3. **省一次 WSL 往返**：probe 并入 `hpc_ssh_interactive.py` 同一进程，去掉 PowerShell 侧二次 `wsl bash -lc` 验证（约省 1–2s）
+
+修改文件：`scripts/hpc_ssh_interactive.py`、`scripts/hpc_session_lib.ps1`、`scripts/hpc_wsl.ps1`
 
 ### 当前阻塞
 
-`doctor` 显示 wm2 两端 **tcp=ok banner=fail**（WLAN + Anycast VPN 均在）。需先恢复 HPC 网络路径后再跑门禁：
+门禁矩阵需**半自动**操作（VPN 开关 + OTP），Agent 无法代填。下一步由操作者本机执行：
 
 ```powershell
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action repair-routes-elevated
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action probe-network
-```
-
-确认 banner 通过后，再跑：
-
-```powershell
+.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action connect          # 验证 O2 体验
 .\tests\connection_stability\run_matrix.ps1 -Phase core -Cluster wm2
 ```
+
+`run_matrix` 各场景会 `Read-Host` 等待 VPN 就绪确认。
 
 ---
 
 ## 后续
 
-1. **恢复网络**：`repair-routes-elevated` → `probe-network` banner 双 ok
-2. **跑 core 门禁**：S1 → S2 → S5 全 `pass: true`（报告在 `tests/connection_stability/results/`）
+1. **验证 O2 体验**：`connect` 弹窗输入 OTP，观察渐进提示与总耗时（埋点 `%LOCALAPPDATA%\AI_HPC\otp_timing.json`）
+2. **跑 core 门禁**：S1（WLAN、VPN off）→ S2（WLAN + Anycast on）→ S5（热切换）全 `pass: true`
 3. **推 GitHub**（G2 首次 push 条件满足后）：
 
 ```powershell
@@ -89,4 +97,4 @@ gh repo create AI_HPC --private --source=. --remote=origin --push
 
 ---
 
-*最后更新：2026-07-13 — 代码已 commit，等待本机网络门禁 + GitHub push*
+*最后更新：2026-07-13 — 网络已恢复；O2 体验优化已落地；待本机跑 core 门禁 + GitHub push*

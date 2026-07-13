@@ -1,7 +1,7 @@
 #requires -Version 5.1
 Set-StrictMode -Version 2.0
 
-$script:MeasureRepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$script:MeasureRepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 $script:MeasureHarness = Join-Path $script:MeasureRepoRoot "scripts\hpc_wsl.ps1"
 $script:MeasureSessionLib = Join-Path $script:MeasureRepoRoot "scripts\hpc_session_lib.ps1"
 $script:MeasureResultsDir = Join-Path $script:MeasureRepoRoot "tests\connection_stability\results"

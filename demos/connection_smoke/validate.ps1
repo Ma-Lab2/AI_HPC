@@ -70,7 +70,7 @@ Invoke-Harness -HarnessAction upload -Extra @{
 }
 
 $runOutput = Invoke-Harness -HarnessAction run -Extra @{
-    HostRole      = "Login"
+    HostRole      = "Data"
     RemoteCommand = "cat $RemoteProbe && echo __hpc_smoke_ok__"
 }
 if ($runOutput -notmatch [regex]::Escape($token) -or $runOutput -notmatch "__hpc_smoke_ok__") {

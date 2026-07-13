@@ -318,7 +318,11 @@ function Invoke-HpcOpenSessionHost {
     Remove-StaleControlSocket -Spec $info.Spec -HostName $info.HostName
     if (Test-Path -LiteralPath $CredentialPath -PathType Leaf) {
         Write-Host "Stored password enabled. Enter OTP when prompted for $($info.Label)."
-        Invoke-HpcInteractiveMaster -Spec $info.Spec
+        $probe = Get-HpcHostProbeMarker -HostRole $Role
+        Invoke-HpcInteractiveMaster -Spec $info.Spec `
+            -HostLabel $info.HostName `
+            -ProbeMarker $probe.Marker `
+            -ProbeHostToken $probe.ExpectedHostToken
     }
     else {
         Invoke-WslBash "ssh $SshControlOptions -MNf $(Quote-Bash $info.Spec)"
