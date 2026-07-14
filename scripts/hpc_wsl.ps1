@@ -22,7 +22,8 @@ param(
         "upload",
         "download",
         "run",
-        "quota"
+        "quota",
+        "quota-json"
     )]
     [string]$Action,
 
@@ -659,5 +660,33 @@ switch ($Action) {
         $output = Invoke-HpcSshCapture -Spec $LoginSpec -RemoteCommand $quotaTool
         Write-Host $output
         Write-Output $output
+    }
+
+    "quota-json" {
+        $quotaTool = [string](Get-ConfigProperty $Cfg "quota_tool" "")
+        if ([string]::IsNullOrWhiteSpace($quotaTool)) {
+            throw "Config has no quota_tool. Check $Config"
+        }
+        $QuotaLib = Join-Path $PSScriptRoot "hpc_quota_lib.ps1"
+        if (-not (Test-Path -LiteralPath $QuotaLib)) {
+            throw "Quota parser not found: $QuotaLib"
+        }
+        . $QuotaLib
+        try {
+            $output = Invoke-HpcSshCapture -Spec $LoginSpec -RemoteCommand $quotaTool
+            $payload = ConvertTo-HpcQuotaJson -Text $output -QueryCommand $quotaTool -Cluster $ClusterName
+            $json = $payload | ConvertTo-Json -Depth 6 -Compress:$false
+            Write-Output $json
+        }
+        catch {
+            $errorPayload = [ordered]@{
+                status        = "failed"
+                cluster       = $ClusterName
+                query_command = $quotaTool
+                error         = $_.Exception.Message
+            }
+            Write-Output ($errorPayload | ConvertTo-Json -Depth 4 -Compress:$false)
+            exit 1
+        }
     }
 }
