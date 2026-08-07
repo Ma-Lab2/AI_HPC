@@ -1,97 +1,102 @@
 # 连接、VPN 与 OTP
 
-本文说明 `AI_HPC` 如何在 Windows + WSL 下连上北大 HPC（`wm1` / `wmsk1` / `wm2`），以及开/关 VPN 时系统如何自动选路。
+本文说明如何连上北大 HPC（`wm1` / `wmsk1` / `wm2`），以及开/关 VPN 时如何保持可达。
 
-## 实际链路
+**现行入口（WSL）：** `scripts/hpc.sh`  
+**过渡入口（Windows）：** `scripts/hpc_wsl.ps1`（密码 DPAPI、提权修路）
 
-SSH **始终在 WSL 里执行**。Windows PowerShell 只负责编排、读本地密码、弹 OTP 窗口：
+---
+
+## 实际链路（WSL 原生）
 
 ```text
-hpc_wsl.ps1 / OTP 弹窗 (Windows)
-  -> wsl.exe
-    -> hpc_ssh_interactive.py (PTY，自动填门户密码)
-      -> ssh ControlMaster (data + login 各一条)
+hpc.sh (WSL)
+  ├── banner 探活（失败才 powershell → hpc_route_lib.ps1 修 /32）
+  ├── ssh ControlMaster（~/.ssh/pku_hpc_cm/，ControlPersist=24h）
+  └── 重建：hpc_ssh_interactive.py
+        ├── 密码：powershell 解密 DPAPI → HPC_SSH_PASSWORD
+        └── OTP：~/.local/share/AI_HPC/totp_seed → TOTP 自动填（无种子则手输）
 ```
+
+VPN 留在 Windows；NAT 下 Windows `/32` 主机路由对 WSL 出站同等生效。  
+systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `loginctl enable-linger`。
 
 | 组件 | 作用 |
 | --- | --- |
-| `scripts/hpc_wsl.ps1` | 入口：connect / upload / run 等 |
-| `scripts/hpc_route_lib.ps1` | SSH banner 探测、主机路由修复 |
-| `scripts/hpc_session_lib.ps1` | ControlMaster、remote probe、密码 DPAPI |
-| `scripts/hpc_otp_session_window.ps1` | 可见 OTP 窗口（由 `hpc_otp_popup.bat` 启动） |
+| `scripts/hpc.sh` | WSL 入口 |
+| `scripts/hpc_totp.py` | TOTP 种子 / 生码 |
+| `scripts/hpc_ssh_interactive.py` | PTY：密码 + OTP |
+| `scripts/hpc_route_lib.ps1` | Windows 侧 banner / 修路由（偶发） |
+| `scripts/hpc_wsl.ps1` | Windows 编排；`set-password` 等 |
 
-门户密码：`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`（`set-password`）。  
-端点 IP 缓存：`%LOCALAPPDATA%\AI_HPC\endpoints_<cluster>.json`。
+门户密码：`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`  
+TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
+
+---
 
 ## 就绪标准
 
 | 层级 | 通过条件 |
 | --- | --- |
-| 网络路径 | data / login 都能读到 SSH banner（`SSH-2.0-...`），**不以 TCP:22 通为准** |
-| SSH 会话 | 各 host：ControlMaster 存活 **且** remote probe（`echo` + `hostname` token）通过 |
+| 网络路径 | data / login 都能读到 SSH banner（**不以 TCP:22 通为准**） |
+| SSH 会话 | ControlMaster 存活 **且** remote probe（`echo` + `hostname` token）通过 |
 
-部分 VPN（例如 Anycast）会出现 **TCP:22 通、SSH banner/kex 被 reset**。旧逻辑若只看 TCP，会误判「已可达」并跳过修路。
+部分 VPN（如 Anycast）会出现 TCP:22 通、banner/kex 被 reset → 用校园网关 `/32` 绕开。
+
+---
 
 ## VPN 与主机路由
 
-目标：**开不开 VPN 都能连超算**；系统用 banner 探测后自动改 `/32` 主机路由。
+目标：开不开外网 VPN 都能连超算；已建立连接不因开关 Anycast 而断。
 
 | 场景 | 行为 |
 | --- | --- |
 | 校内 WLAN，无 VPN | 默认路径 banner 通即可 |
-| 校内 WLAN + Anycast 等会 reset SSH 的 VPN | 清掉错误 `/32`，只钉校园网关（如 WLAN）的 `/32`，绕开该 VPN |
-| 校外仅校园网 VPN | 无非 VPN 网关时走 VPN 候选；banner 通即可 |
-| 校外校园网 VPN + Anycast | 仍以 banner 选通的路径；有校园侧网关时优先非 Anycast |
+| 校内 + Anycast | `/32` 钉校园网关（PersistentStore）；已有 TCP 出口不变 |
+| 校外仅 Ivanti | 无校园候选时提示开 Ivanti；`--wait` 可重试 |
+| Ivanti 在但 banner 失败 | 提示 VPN 会话可能过期 |
 
-要点：
+写/删路由需管理员时走 `repair-routes-elevated`（UAC）；提权默认持久 `/32`。
 
-- 候选网关按**适配器名**区分 VPN（不再把所有 `10.x` 网关当成 VPN；校园 WLAN 常用 `10.x`）。
-- 有非 VPN 网关时，**只**尝试非 VPN 的 `/32`，避免 WLAN + Anycast 双路由抢路。
-- 写/删路由需要管理员时会弹 UAC；提权修路默认加**持久** `/32`。
-- 探测使用静默 TcpClient + banner，**不用** `Test-NetConnection`（避免弹窗里刷 Waiting for response）。
+---
 
-## OTP 弹窗
+## 建会话（WSL）
 
-```powershell
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action connect
-# 或会话失效时：
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action ensure-session
+```bash
+./scripts/hpc.sh --cluster wm2 --action ensure-session   # 或 connect
+./scripts/hpc.sh --cluster wm2 --action session-status
 ```
 
-流程：
+有 TOTP 种子时零输入（data + login 各自动填一次）。无种子则交互手输 OTP。
 
-1. `Ensure-HpcNetworkPath`（可 UAC）直到 banner 通。
-2. 若会话未就绪：弹出 OTP 窗口。
-3. 自动填门户密码；你输入 **两次** OTP（先 data，再 login）。
-4. 每个 host：SSH 成功后做一次快速 ControlMaster + probe 校验。
-5. 两边都 ready 后**自动关窗**（无需再按 Enter）。
-
-网络类失败（如 `Connection reset`）会先修路再有限次重试；文案区分「路径问题」与「OTP/probe 问题」。弹窗用户可见文案为 ASCII，减少中文控制台乱码。
+---
 
 ## 常用诊断
 
-```powershell
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action session-status
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action probe-network
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action repair-routes
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action repair-routes-elevated   # UAC
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action doctor
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action close-session
+```bash
+./scripts/hpc.sh --cluster wm2 --action session-status
+./scripts/hpc.sh --cluster wm2 --action probe-network
+./scripts/hpc.sh --cluster wm2 --action repair-routes
+./scripts/hpc.sh --cluster wm2 --action repair-routes-elevated
+./scripts/hpc.sh --cluster wm2 --action doctor
+./scripts/hpc.sh --cluster wm2 --action close-session
 ```
 
 | `session-status` | 含义 |
 | --- | --- |
-| `healthy` | control + probe 都 ok |
+| `healthy` | control + probe ok |
 | `stale` | control 在、probe 失败 |
 | `missing` | 无可用会话 |
 
-`probe-network` 会打印 tcp / banner 与当前 `/32`、候选网关。若 banner 失败且提示需要管理员，运行 `repair-routes-elevated` 并批准 UAC。
+---
 
-## 验收
+## 验收（现行）
 
-```powershell
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action probe-network   # banner ok
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action connect         # OTP（若需要）
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action session-status  # 两侧 healthy
-.\demos\connection_demo\validate.ps1 -Cluster wm2          # 端到端（含作业）
+```bash
+./scripts/hpc.sh --cluster wm2 --action doctor
+./scripts/hpc.sh --cluster wm2 --action ensure-session
+./scripts/hpc.sh --cluster wm2 --action run --remote-command hostname
+./scripts/hpc.sh --cluster wm2 --action run --host-role Data --remote-command hostname
 ```
+
+Windows 期 OTP 弹窗流程与 `hpc_wsl.ps1` 矩阵见 [`plan_connection_stability.md`](plan_connection_stability.md) 归档；WSL 迁移全文见 pipeline `docs/archive/plan_ai_hpc_wsl_migration_20260807_archive.md`。

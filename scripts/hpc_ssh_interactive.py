@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Open an SSH ControlMaster, auto-answering password prompts.
+"""Open an SSH ControlMaster, auto-answering password and optional TOTP prompts.
 
 The password is received through HPC_SSH_PASSWORD and removed from the process
 environment before ssh is started. Password prompts may repeat after a failed
-OTP; the helper auto-fills up to a small limit. OTP prompts remain interactive.
+OTP; the helper auto-fills up to a small limit.
+
+OTP behavior (D5):
+- If HPC_TOTP_SEED_FILE (or default ~/.local/share/AI_HPC/totp_seed) exists,
+  generate TOTP automatically (wait for next 30s window when <3s remain).
+- Else if HPC_SSH_OTP is set, submit that code once.
+- Else fall back to interactive stdin (TTY required).
 """
 
 from __future__ import annotations
@@ -18,12 +24,16 @@ import sys
 import termios
 import time
 import tty
+from pathlib import Path
 
 PASSWORD_PROMPT = re.compile(rb"password[^\r\n:]*:\s*$", re.IGNORECASE)
 VERIFICATION_PROMPT = re.compile(rb"verification code", re.IGNORECASE)
+OTP_FAIL = re.compile(rb"OTP Verification Fail", re.IGNORECASE)
 MAX_PASSWORD_RETRIES = 3
+MAX_OTP_AUTO_RETRIES = 3
 SELECT_TIMEOUT_SEC = 0.05
 WAIT_HEARTBEAT_SEC = 1.0
+DEFAULT_SEED_PATH = Path.home() / ".local" / "share" / "AI_HPC" / "totp_seed"
 
 
 def append_timing_event(event: str, **fields: object) -> None:
@@ -114,6 +124,44 @@ def run_post_connect_probe(
     return 0
 
 
+def _load_totp_module():
+    scripts_dir = Path(__file__).resolve().parent
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    try:
+        import hpc_totp  # type: ignore
+
+        return hpc_totp
+    except ImportError:
+        return None
+
+
+def read_totp_secret() -> str | None:
+    hpc_totp = _load_totp_module()
+    if hpc_totp is None:
+        return None
+    seed_file = os.environ.get("HPC_TOTP_SEED_FILE", "").strip()
+    path = Path(seed_file) if seed_file else DEFAULT_SEED_PATH
+    return hpc_totp.read_seed_file(path)
+
+
+def generate_auto_otp(secret: str | None, static_otp: str | None) -> str | None:
+    """Return an OTP code to auto-submit, or None for interactive input."""
+    if secret:
+        hpc_totp = _load_totp_module()
+        if hpc_totp is None:
+            raise SystemExit("hpc_totp.py missing but TOTP seed is configured")
+        code, waited = hpc_totp.generate_totp_with_boundary_wait(secret)
+        if waited > 0:
+            write_status(
+                f"\r\n[HPC] TOTP window boundary: waited {waited:.2f}s\r\n".encode()
+            )
+        return code
+    if static_otp:
+        return static_otp.strip()
+    return None
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spec", required=True)
@@ -139,6 +187,17 @@ def main() -> int:
     if args.max_password_retries < 1:
         raise SystemExit("max-password-retries must be at least 1")
 
+    totp_secret = read_totp_secret()
+    static_otp = os.environ.pop("HPC_SSH_OTP", None)
+    auto_otp_enabled = bool(totp_secret or static_otp)
+    if auto_otp_enabled:
+        write_status(b"[HPC] TOTP auto-fill enabled\r\n")
+    elif not sys.stdin.isatty():
+        raise SystemExit(
+            "No TOTP seed and stdin is not a TTY; cannot prompt for OTP. "
+            "Store a seed at ~/.local/share/AI_HPC/totp_seed (mode 600)."
+        )
+
     command = ["ssh", *ssh_base_options(args.control_path, args.persist), "-MNf", args.spec]
 
     child_pid, master_fd = pty.fork()
@@ -147,11 +206,13 @@ def main() -> int:
 
     stdin_fd = sys.stdin.fileno()
     stdout_fd = sys.stdout.fileno()
-    use_terminal_mode = sys.stdin.isatty()
+    use_terminal_mode = sys.stdin.isatty() and not auto_otp_enabled
     original_terminal = termios.tcgetattr(stdin_fd) if use_terminal_mode else None
     password_attempts = 0
     prompt_buffer = b""
     verification_seen = False
+    otp_auto_count = 0
+    otp_pending = False
     otp_submitted_ms: int | None = None
     otp_feedback_sent = False
     last_wait_notice = 0.0
@@ -171,19 +232,33 @@ def main() -> int:
                 os.write(stdout_fd, data)
                 sys.stdout.flush()
                 prompt_buffer = (prompt_buffer + data)[-4096:]
+
+                if otp_pending and OTP_FAIL.search(prompt_buffer):
+                    write_status(
+                        b"\r\n[HPC] OTP rejected by server; will retry if prompted.\r\n"
+                    )
+                    otp_pending = False
+                    otp_feedback_sent = False
+                    otp_submitted_ms = None
+                    prompt_buffer = b""
+                    continue
+
                 if VERIFICATION_PROMPT.search(prompt_buffer):
                     verification_seen = True
-                if otp_submitted_ms is not None and not otp_feedback_sent:
-                    otp_feedback_sent = True
-                    append_timing_event("otp_feedback")
-                    write_status(
-                        b"\r\n[HPC] OTP accepted, establishing session...\r\n",
-                    )
+                if otp_pending and otp_submitted_ms is not None and not otp_feedback_sent:
+                    if not OTP_FAIL.search(prompt_buffer):
+                        otp_feedback_sent = True
+                        otp_pending = False
+                        append_timing_event("otp_feedback")
+                        write_status(
+                            b"\r\n[HPC] OTP accepted, establishing session...\r\n",
+                        )
                 if PASSWORD_PROMPT.search(prompt_buffer):
                     if password_attempts < args.max_password_retries:
                         os.write(master_fd, password.encode("utf-8") + b"\r")
                         password_attempts += 1
                         prompt_buffer = b""
+                        verification_seen = False
                     elif password_attempts == args.max_password_retries:
                         write_status(
                             b"\r\n[HPC] Password prompt limit reached. "
@@ -191,18 +266,43 @@ def main() -> int:
                         )
                         password_attempts += 1
                         prompt_buffer = b""
-            if stdin_fd in readable:
+                if (
+                    verification_seen
+                    and auto_otp_enabled
+                    and otp_auto_count < MAX_OTP_AUTO_RETRIES
+                    and not otp_pending
+                ):
+                    time.sleep(0.15)
+                    code = generate_auto_otp(totp_secret, static_otp)
+                    if not code:
+                        raise SystemExit("TOTP auto-fill enabled but no code available")
+                    # Same line ending as manual TTY Enter (\r) on the PTY.
+                    os.write(master_fd, code.encode("utf-8") + b"\r")
+                    otp_auto_count += 1
+                    otp_pending = True
+                    otp_submitted_ms = int(time.time() * 1000)
+                    append_timing_event(
+                        "otp_submitted", mode="auto", attempt=otp_auto_count
+                    )
+                    write_status(
+                        f"\r\n[HPC] Verifying OTP (auto attempt {otp_auto_count})...\r\n".encode()
+                    )
+                    verification_seen = False
+                    prompt_buffer = b""
+                    last_wait_notice = time.monotonic()
+            if stdin_fd in readable and not auto_otp_enabled:
                 user_input = os.read(stdin_fd, 1024)
                 if not user_input:
                     break
-                if verification_seen and b"\r" in user_input:
+                if verification_seen and (b"\r" in user_input or b"\n" in user_input):
                     otp_submitted_ms = int(time.time() * 1000)
-                    append_timing_event("otp_submitted")
+                    otp_pending = True
+                    append_timing_event("otp_submitted", mode="manual")
                     write_status(b"\r\n[HPC] Verifying OTP...\r\n")
                     verification_seen = False
                     last_wait_notice = time.monotonic()
                 os.write(master_fd, user_input)
-            elif otp_submitted_ms is not None and not otp_feedback_sent:
+            elif otp_pending and otp_submitted_ms is not None and not otp_feedback_sent:
                 now = time.monotonic()
                 if now - last_wait_notice >= WAIT_HEARTBEAT_SEC:
                     write_status(b"[HPC] Waiting for server...\r\n")

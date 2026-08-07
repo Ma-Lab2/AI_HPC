@@ -18,18 +18,24 @@
 
 ## 用法
 
+```bash
+# WSL（推荐）
+./scripts/hpc.sh --cluster wm2 --action quota
+./scripts/hpc.sh --cluster wm2 --action quota-json
+```
+
 ```powershell
-cd D:\code\AI_HPC
+# Windows（过渡）
 .\scripts\hpc_wsl.ps1 -Cluster wm2 -Action quota
 .\scripts\hpc_wsl.ps1 -Cluster wmsk1 -Action quota-json
 ```
 
-在 login 节点执行配置中的 `quota_tool`。需先有可用 SSH 会话；若无会话，先运行 `connect` 或按提示输入 OTP。连接说明见 [`connection.md`](connection.md)。
+在 login 节点执行配置中的 `quota_tool`。需先有可用 SSH 会话（`ensure-session`）。连接说明见 [`connection.md`](connection.md)。
 
-`quota-json` 由 `scripts/hpc_quota_lib.ps1` 解析 GPFS / Lustre 输出，stdout **仅** JSON，供 SMILEI `scripts/hpc/hpc_quota.py` 消费。
+`quota-json` 由 `scripts/hpc_quota_lib.py`（WSL）或 `hpc_quota_lib.ps1`（Windows）解析，schema 一致；stdout **仅** JSON，供外仓 preflight 消费。
 
 等价于：
 
-```powershell
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action run -RemoteCommand "/lustre/tools/quota"
+```bash
+./scripts/hpc.sh --cluster wm2 --action run --remote-command /lustre/tools/quota
 ```

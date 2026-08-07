@@ -8,88 +8,75 @@
 
 | 项 | 状态 |
 |----|------|
-| 阶段 A（R2 清理） | **已完成** |
-| 阶段 B（测试套件 + O2 埋点） | **已完成** |
-| 阶段 C（git + GitHub） | **已完成** — `origin/master` @ [SphericalChicken320/AI_HPC](https://github.com/SphericalChicken320/AI_HPC)（private） |
-| core 门禁 S1/S2/S5 | **已通过**（wm2，`run_matrix.ps1 -Phase core` 全绿） |
-| connection_smoke | **已通过**（wm2） |
-| S6 三集群 + VPN 热切换 | **未跑**（后期 tag 门禁） |
+| Windows core 门禁 S1/S2/S5 | **已通过**（wm2，2026-07-13） |
+| connection_smoke（wm2） | **已通过** |
+| WSL 原生路径 + Anycast 开/关 | **已通过**（2026-08-07，`hpc.sh`；不断连） |
+| TOTP 零输入建会话 / watchdog 重建 | **已通过**（2026-08-07） |
+| S6 三集群 + `v0.1-stable` tag | **未跑**（可选后期门禁） |
 
-### 门禁报告（wm2，本地）
+权威入口现为 WSL：`scripts/hpc.sh`。Windows `hpc_wsl.ps1` 留守密码管理与过渡。  
+WSL 迁移归档：`pipeline/docs/plan_ai_hpc_wsl_migration_20260807.md`。
 
-| 场景 | 结果 | 备注 |
+### 日常 smoke（WSL）
+
+```bash
+./scripts/hpc.sh --cluster wm2 --action doctor
+./scripts/hpc.sh --cluster wm2 --action ensure-session
+./scripts/hpc.sh --cluster wm2 --action run --remote-command hostname
+```
+
+---
+
+## 后续（可选）
+
+1. **后期 full 门禁（S6）**：三集群矩阵通过后 `git tag v0.1-stable && git push --tags`
+2. **多集群 smoke**：wm1 / wmsk1（需要时再跑）
+3. **Windows 矩阵 S5 人工复验**：仅当仍依赖 `hpc_wsl.ps1` OTP 弹窗路径时（WSL Anycast 已验）
+
+| 指标 | 门槛 | 备注 |
 |------|------|------|
-| S1 | pass | `tests/connection_stability/results/S1_20260713_191905.json` |
-| S2 | pass | 曾弹 OTP 一次（`otp_popup_count=1`） |
-| S5 | pass | `recovery_seconds=3`，`otp_popup_count=0` |
-
-**注意**：S5 在自动化跑矩阵时未人工切换 Anycast VPN（`Read-Host` 自动跳过）。建议在真实 VPN 热切换场景下重跑一次 S5 以作最终验收。
-
-### 已知限制
-
-- 本机未安装 `gh` CLI；远程仓通过 GitHub MCP 创建，`git push` 凭据已可用。
-- `git config user.*` 未写入本机配置；提交时需设 `GIT_AUTHOR_*` 环境变量或配置本地 identity。
+| VPN 热切换 | 已有连接不断；新探 banner 通 | WSL 2026-08-07 ✅ |
+| OTP（TOTP 自动） | 零输入；窗口剩余不足 3s 则等下一窗 | ✅ |
+| tag 门禁 | S6 pass | 未做 |
 
 ---
 
-## 后续
-
-1. **（推荐）人工复验 S5**：开 Anycast → 跑 S5 → 切换 VPN → 确认 30s 内恢复且 `otp_popup_count=0`
-2. **后期 full 门禁**：`.\tests\connection_stability\run_matrix.ps1 -Phase full`（S6）通过后：
-
-```powershell
-git tag v0.1-stable
-git push --tags
-```
-
-3. **日常 smoke**：
-
-```powershell
-.\demos\connection_smoke\validate.ps1 -Cluster wm2
-```
-
-### 验收门槛（摘要）
-
-| 指标 | 门槛 |
-|------|------|
-| VPN 热切换（S5） | 30s 内恢复，`otp_popup_count = 0` |
-| OTP 提交后（O2） | ≤5s；反馈 ≤0.5s |
-| 首次 push 门禁 | S1 + S2 + S5 pass ✅ |
-| tag 门禁 | S6 pass |
-
----
-
-## 归档（已拍板决策 + 已交付）
+## 归档（已拍板决策 + Windows 期交付）
 
 <details>
 <summary>点击展开</summary>
 
 | # | 议题 | 结论 |
 |---|------|------|
-| Q1 | VPN 热切换 | **B**：30s 恢复，零 OTP |
+| Q1 | VPN 热切换 | **B**：30s 恢复，零 OTP（Windows 矩阵）；WSL 侧改为 /32 持久 + 不断连实测 |
 | Q2 | 测试矩阵 | 前期 S1+S2+S5；后期 S6 |
-| Q3 | OTP 响应 | **O2** ≤5s，反馈 ≤0.5s |
+| Q3 | OTP 响应 | **O2** ≤5s；其后 **TOTP 全自动**（D5，2026-08-07） |
 | Q4 | 仓边界 | **R2** |
 | Q5 | 测试形态 | **T1** 半自动 |
 | Q6 | Git 门禁 | **G2** |
-| Q7 | 远程仓 | 私人仓 **AI_HPC**（`SphericalChicken320/AI_HPC`） |
+| Q7 | 远程仓 | 私人仓 **AI_HPC** |
 | Q8 | 外仓接入 | **I1+I2** |
 
-### 已交付 / 已修复
+### Windows core 门禁报告（wm2 · 2026-07-13）
 
-- 删除：`examples/workspace_paths.example.toml`、`demos/connection_demo/`
-- 新增：`demos/connection_smoke/`、`tests/connection_stability/`、`docs/consumer_contract.md`、`.gitignore`
-- O2 优化：`hpc_ssh_interactive.py` 渐进提示 + 内联 probe；去掉二次 WSL 往返
-- 测试修复：`measure.ps1` 仓库根路径、`validate.ps1` data 节点 cat、`run_matrix.ps1` ClusterArg StrictMode
+| 场景 | 结果 | 备注 |
+|------|------|------|
+| S1 | pass | `tests/connection_stability/results/S1_20260713_191905.json` |
+| S2 | pass | 曾弹 OTP 一次 |
+| S5 | pass | `recovery_seconds=3`；矩阵跑时未人工切 Anycast |
 
-### Git 提交线
+### 已交付（Windows 期）
 
-- `d9cf0dd` — 初始 harness + R2 清理
-- `7dec8d3` — 交接计划更新
-- `23988ca` — O2 体验 + 测试 harness 修复（已 push）
+- `demos/connection_smoke/`、`tests/connection_stability/`、`docs/consumer_contract.md`
+- O2：`hpc_ssh_interactive.py` 渐进提示 + 内联 probe
+
+### WSL 期（2026-08-07，已归档）
+
+- `hpc.sh` / TOTP / quota.py / watchdog；pipeline 切 WSL；PersistentStore `/32`；Anycast 开/关实测  
+- 全文：`pipeline/docs/archive/plan_ai_hpc_wsl_migration_20260807_archive.md`
 
 </details>
 
 ---
 
-*最后更新：2026-07-13 — core 门禁通过，GitHub 首次 push 完成；待 S6 + tag*
+*最后更新：2026-08-07 — WSL 路径与 Anycast 门禁归档；S6 tag 仍为可选项*

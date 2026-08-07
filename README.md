@@ -1,127 +1,85 @@
 # AI_HPC
 
-本地 Windows 通过 WSL/OpenSSH 连接北大 HPC 三个独立集群（`wm1`、`wmsk1`、`wm2`）的连接层模块。
+北大 HPC 三集群（`wm1` / `wmsk1` / `wm2`）连接层：VPN/路由 → SSH 会话（密码 + TOTP）→ 传输 → 远端命令。
 
-本仓库只管：**VPN/路由 → SSH 会话（密码 + OTP）→ 文件传输 → 远端命令执行**。不参与求解器作业管理；各项目仓库自行封装 Slurm 工作流。
+**权威路径（WSL）：** `/home/chr/HPC/AI_HPC`  
+**Windows 副本：** `D:\code\AI_HPC` 只读冻结（密码/修路脚本仍可从该副本调用）。  
+**WSL 原生入口（推荐）：** `scripts/hpc.sh`  
+**Windows 入口（过渡）：** `scripts/hpc_wsl.ps1`（密码管理 / 提权修路）
 
-外仓接入见 [`docs/consumer_contract.md`](docs/consumer_contract.md)。
+外仓接入见 [`docs/consumer_contract.md`](docs/consumer_contract.md)。连接细节见 [`docs/connection.md`](docs/connection.md)。
 
-## 链路
+## WSL 快速开始
 
-```text
-PowerShell (编排 / OTP 弹窗) -> wsl.exe -> Linux ssh/scp -> HPC
+```bash
+cd /home/chr/HPC/AI_HPC
+
+# 1) 存 TOTP 种子（重绑后，base32 或 otpauth:// URL）
+python3 scripts/hpc_totp.py store 'YOUR_BASE32_OR_OTPAUTH_URL'
+# → ~/.local/share/AI_HPC/totp_seed (mode 600)
+
+# 2) 一次 UAC：持久化 /32 主机路由（Windows 管理员；副本只读仍可执行）
+powershell.exe -NoProfile -File 'D:\code\AI_HPC\scripts\hpc_wsl.ps1' \
+  -Cluster wm2 -Action repair-routes-elevated
+
+# 3) 日常
+./scripts/hpc.sh --cluster wm2 --action doctor
+./scripts/hpc.sh --cluster wm2 --action ensure-session   # 零输入（有种子时）
+./scripts/hpc.sh --cluster wm2 --action run --remote-command hostname
+./scripts/hpc.sh --cluster wm2 --action quota-json
+
+# 4) 24h watchdog
+./scripts/install_watchdog.sh
+# linger（登出后 timer 仍跑）：sudo loginctl enable-linger "$USER"
 ```
 
-| 节点 | 用途 |
-| --- | --- |
-| `*-data` | 上传、下载 |
-| `*-login` | 远端执行命令（如 `sbatch`） |
+密码仍用 Windows DPAPI（`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`）；建会话时经 `powershell.exe` 解密。修路由仍走 Windows `hpc_route_lib.ps1`。VPN 留在 Windows（设计如此，非未完成迁移）。
 
-门户密码用 Windows DPAPI 保存在 `%LOCALAPPDATA%\AI_HPC`；OTP 每次在弹窗中手动输入。  
-**真正的 SSH 始终在 WSL 中**；弹窗只负责交互 OTP 与会话校验。
+## Windows 入口（过渡）
 
-连接 / VPN / OTP 细节见 [`docs/connection.md`](docs/connection.md)。
-
-## 首次准备
+仅用于密码 CRUD / 提权修路；日常作业勿再从 Windows 仓提交。
 
 ```powershell
 cd D:\code\AI_HPC
 .\scripts\hpc_wsl.ps1 -Action set-password
-```
-
-## 连接集群
-
-```powershell
 .\scripts\hpc_wsl.ps1 -Cluster wm2 -Action doctor
 .\scripts\hpc_wsl.ps1 -Cluster wm2 -Action connect
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action session-status
 ```
-
-`connect` 会：
-
-1. 用 **SSH banner** 探测 data/login（不以 TCP:22 通当作可连）。
-2. 必要时修复 Windows `/32` 主机路由（可弹 UAC；校内优先钉校园网关，绕开会 reset SSH 的 VPN）。
-3. 会话未就绪则弹出 OTP 窗口：自动填密码，你输入 data / login 各一次 OTP；两边 ready 后**自动关窗**。
-
-开/关 VPN、校外校园网 VPN 等场景的选路说明见 [`docs/connection.md`](docs/connection.md)。
 
 ## 传输原语
 
-```powershell
-# 上传（默认 data 节点）
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action upload `
-  -LocalPath "D:\local\file.txt" -RemotePath "/remote/path/file.txt"
+```bash
+./scripts/hpc.sh --cluster wm2 --action upload \
+  --local-path /path/local --remote-path /remote/path
 
-# 下载
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action download `
-  -RemotePath "/remote/path/output" -LocalPath "D:\local\output"
+./scripts/hpc.sh --cluster wm2 --action download \
+  --remote-path /remote/path --local-path /path/local
 
-# 远端执行（默认 login 节点）
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action run `
-  -RemoteCommand "hostname"
-
-# 存储配额查询（login 节点，路径见 configs）
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action quota
+./scripts/hpc.sh --cluster wm2 --action run --remote-command 'sbatch run.sh'
+./scripts/hpc.sh --cluster wm2 --action quota
 ```
-
-除 `set-password` / `password-status` / `clear-password` 外，所有 action 需要 `-Cluster`。
-
-存储用量说明见 [`docs/quota.md`](docs/quota.md)（请以 `quota` 工具为准，勿用 `du` 判断配额）。
-
-## 连通性验收
-
-```powershell
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action probe-network
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action session-status
-.\demos\connection_smoke\validate.ps1 -Cluster wm2
-```
-
-连接稳定性门禁（VPN / OTP）：
-
-```powershell
-.\tests\connection_stability\run_matrix.ps1 -Phase core -Cluster wm2
-```
-
-计划与交接见 [`docs/plan_connection_stability.md`](docs/plan_connection_stability.md)。
-
-## 目录
-
-```text
-configs/           各集群连接配置（含 quota_tool）
-docs/              connection.md、consumer_contract.md、硬化计划
-schemas/           hpc_transfer.v1 传输清单契约（权威）
-scripts/           hpc_wsl.ps1、会话/路由/OTP 辅助脚本
-demos/connection_smoke/   纯连接 smoke（无 Slurm）
-tests/connection_stability/  VPN/OTP 稳定性半自动测试
-```
-
-## 传输清单契约（hpc_transfer.v1）
-
-各算例仓在算例根放置 `hpc_transfer.toml`，声明上传集与按阶段的默认/可选下载集。  
-**本仓拥有 schema**；求解器仓可 vendoring `schemas/hpc_transfer.v1.json`。  
-清单**不含** cluster / Slurm / module（那些属于外仓配置与算例脚本）。
-
-```powershell
-# 校验算例清单
-.\scripts\validate-manifest.ps1 -ManifestPath D:\path\to\case\hpc_transfer.toml
-```
-
-| 文件 | 作用 |
-| --- | --- |
-| [`schemas/hpc_transfer.v1.json`](schemas/hpc_transfer.v1.json) | JSON Schema（权威） |
-| [`schemas/hpc_transfer.v1.example.toml`](schemas/hpc_transfer.v1.example.toml) | 示例清单 |
 
 ## 常用 action
 
 | Action | 说明 |
 | --- | --- |
-| `connect` | banner 探测 + 修路 + OTP 建会话 |
-| `ensure-session` | 会话不可用则弹 OTP |
+| `ensure-session` / `connect` | 探活 + 必要时修路由 + 建 ControlMaster（TOTP 自动） |
 | `session-status` | data/login：healthy / stale / missing |
-| `probe-network` | 打印 tcp/banner 与路由候选 |
-| `repair-routes` / `repair-routes-elevated` | 修 `/32`（后者 UAC，默认持久化） |
-| `doctor` | WSL / DNS / 网络综合诊断 |
-| `upload` / `download` / `run` | 薄传输原语 |
-| `quota` | 查询 HOME 存储配额（login 节点） |
-| `close-session` | 关闭 ControlMaster 会话 |
-| `set-password` / `password-status` / `clear-password` | DPAPI 门户密码 |
+| `repair-routes` / `repair-routes-elevated` | 调 Windows 修 `/32`（后者 UAC，可持久化） |
+| `doctor` | WSL / DNS / banner / 会话 / TOTP / DPAPI |
+| `upload` / `download` / `run` / `quota` / `quota-json` | 传输与配额 |
+| `close-session` | 关闭 ControlMaster |
+| `set-password` 等 | **仅** `hpc_wsl.ps1`（DPAPI） |
+
+## 目录
+
+```text
+configs/           各集群连接配置（含 quota_tool）
+docs/              connection / consumer_contract / quota / 稳定性交接
+docs/archive/      本仓归档指针（完整 WSL 方案在 pipeline/docs/archive）
+schemas/           hpc_transfer.v1
+scripts/           hpc.sh（WSL）、hpc_wsl.ps1（Windows）、会话/路由/TOTP/quota
+scripts/systemd/   user timer 源文件
+```
+
+WSL 迁移已归档（2026-08-07）：见 sibling 仓 `/home/chr/HPC/pipeline/docs/archive/wsl_migration_20260807_archive.md` 与 `docs/plan_ai_hpc_wsl_migration_20260807.md`。

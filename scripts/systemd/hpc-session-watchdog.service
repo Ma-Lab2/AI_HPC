@@ -1,0 +1,18 @@
+[Unit]
+Description=AI_HPC SSH ControlMaster watchdog (ensure-session)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Keep ControlMaster ssh daemons alive after oneshot exits.
+KillMode=process
+# systemd user units do not inherit WSL login PATH (Windows interop).
+Environment=HPC_WATCHDOG_CLUSTERS=wm2
+Environment=HPC_POWERSHELL_EXE=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
+ExecStart=/home/chr/HPC/AI_HPC/scripts/hpc_watchdog.sh
+Nice=10
+
+[Install]
+WantedBy=default.target
