@@ -1,0 +1,2 @@
+Filesystem    Block Limits
+gpfs/home     quota  USR  10G  100G  1000  10000

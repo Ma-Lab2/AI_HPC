@@ -1,4 +1,7 @@
-# Local runtime / secrets
+# Local cluster configs (copy from *.example.json)
+configs/hpc_ai_config.*.json
+!configs/hpc_ai_config.*.example.json
+
 tmp/
 tmp_*
 *.dpapi

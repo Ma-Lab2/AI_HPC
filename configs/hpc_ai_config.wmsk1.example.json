@@ -4,7 +4,7 @@
   "quota_tool": "/gpfs/share/tools/quota",
   "connection_mode": "wsl_ssh",
   "control_persist": "24h",
-  "user": "2301110320",
+  "user": "YOUR_PKU_ID",
   "login_host": "wmsk1-login.pku.edu.cn",
   "data_host": "wmsk1-data.pku.edu.cn",
   "data_probe_token": "sk1-data",

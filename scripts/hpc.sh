@@ -74,24 +74,18 @@ esac
 case "$CLUSTER" in wm1|wmsk1|wm2) ;; *) die "invalid cluster: $CLUSTER" ;; esac
 
 if [[ -z "$CONFIG_PATH" ]]; then
-  CONFIG_PATH="${REPO_ROOT}/configs/hpc_ai_config.${CLUSTER}.json"
+  CONFIG_PATH="$(python3 "${SCRIPT_DIR}/hpc_config_lib.py" resolve --repo-root "$REPO_ROOT" --cluster "$CLUSTER")" \
+    || die "could not resolve config for cluster '$CLUSTER'"
 fi
 [[ -f "$CONFIG_PATH" ]] || die "config not found: $CONFIG_PATH"
+python3 "${SCRIPT_DIR}/hpc_config_lib.py" validate "$CONFIG_PATH" >/dev/null \
+  || die "invalid config: $CONFIG_PATH (see validate_config.py)"
 
 json_get() {
   # json_get KEY [default]
   local key="$1"
   local default="${2:-}"
-  python3 - "$CONFIG_PATH" "$key" "$default" <<'PY'
-import json, sys
-path, key, default = sys.argv[1], sys.argv[2], sys.argv[3]
-with open(path, encoding="utf-8") as f:
-    cfg = json.load(f)
-val = cfg.get(key, default)
-if val is None:
-    val = default
-print(val)
-PY
+  python3 "${SCRIPT_DIR}/hpc_config_lib.py" get "$CONFIG_PATH" "$key" "$default"
 }
 
 USER_NAME="$(json_get user)"
@@ -145,10 +139,6 @@ POWERSHELL_EXE="${HPC_POWERSHELL_EXE:-/mnt/c/Windows/System32/WindowsPowerShell/
 resolve_win_root() {
   if [[ -n "${AI_HPC_WIN_ROOT:-}" ]]; then
     printf '%s\n' "$AI_HPC_WIN_ROOT"
-    return
-  fi
-  if [[ -f /mnt/d/code/AI_HPC/scripts/hpc_wsl.ps1 ]]; then
-    printf '%s\n' 'D:\code\AI_HPC'
     return
   fi
   wslpath -w "$REPO_ROOT"

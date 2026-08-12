@@ -18,15 +18,26 @@ $ErrorActionPreference = "Stop"
 $SmokeRoot = $PSScriptRoot
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $SmokeRoot)
 $Harness = Join-Path $RepoRoot "scripts\hpc_wsl.ps1"
+$ConfigPath = Join-Path $RepoRoot ("configs\hpc_ai_config.{0}.json" -f $Cluster)
 $ResultsDir = Join-Path $SmokeRoot "results"
 $LocalProbe = Join-Path $ResultsDir "probe_local.txt"
 $RemoteProbe = "/tmp/ai_hpc_smoke_probe.txt"
 $Downloaded = Join-Path $ResultsDir "probe_downloaded.txt"
 
+if (-not (Test-Path -LiteralPath $ConfigPath)) {
+    $example = Join-Path $RepoRoot ("configs\hpc_ai_config.{0}.example.json" -f $Cluster)
+    throw "Config file not found: $ConfigPath (copy and edit $example)"
+}
+$Cfg = Get-Content -LiteralPath $ConfigPath -Encoding UTF8 | ConvertFrom-Json
+$User = [string]$Cfg.user
+if ([string]::IsNullOrWhiteSpace($User)) {
+    throw "Config missing user: $ConfigPath"
+}
+
 $ClusterMeta = @{
-    wm1 = @{ RemoteHome = "/gpfs/share/home/2301110320" }
-    wmsk1 = @{ RemoteHome = "/gpfs/share/home/2301110320" }
-    wm2 = @{ RemoteHome = "/lustre/home/2301110320" }
+    wm1 = @{ RemoteHome = "/gpfs/share/home/$User" }
+    wmsk1 = @{ RemoteHome = "/gpfs/share/home/$User" }
+    wm2 = @{ RemoteHome = "/lustre/home/$User" }
 }
 
 function Invoke-Harness {

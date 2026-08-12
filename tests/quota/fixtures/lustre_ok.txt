@@ -1,0 +1,1 @@
+/lustre/home/user1  12.5G  -  50G  25%  (inode details omitted)

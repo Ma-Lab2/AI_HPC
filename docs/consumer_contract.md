@@ -16,11 +16,11 @@
 **推荐调用（WSL）：**
 
 ```bash
-export AI_HPC_ROOT=/home/chr/HPC/AI_HPC
+export AI_HPC_ROOT=/path/to/AI_HPC
 "$AI_HPC_ROOT/scripts/hpc.sh" --cluster wm2 --action ensure-session
 ```
 
-密码管理仍用 Windows：`hpc_wsl.ps1 -Action set-password`。
+密码管理仍用 Windows：`hpc_wsl.ps1 -Action set-password`（需 `AI_HPC_WIN_ROOT`）。
 
 ---
 
@@ -53,21 +53,21 @@ AI_HPC 只负责连接三个北大 HPC 集群（`wm1`、`wmsk1`、`wm2`）。求
 
 ```bash
 # WSL（现行）
-export AI_HPC_ROOT=/home/chr/HPC/AI_HPC
+export AI_HPC_ROOT=/path/to/AI_HPC
 "$AI_HPC_ROOT/scripts/hpc.sh" --cluster wm2 --action ensure-session
 ```
 
 ```powershell
 # Windows（过渡 / 密码）
-$env:AI_HPC_ROOT = "D:\code\AI_HPC"
-& "$env:AI_HPC_ROOT\scripts\hpc_wsl.ps1" -Cluster wm2 -Action ensure-session
+$env:AI_HPC_WIN_ROOT = "D:\path\to\AI_HPC"
+& "$env:AI_HPC_WIN_ROOT\scripts\hpc_wsl.ps1" -Cluster wm2 -Action ensure-session
 ```
 
 ### I2：各仓 `config/hpc.toml`
 
 ```toml
-ai_hpc_root = "/home/chr/HPC/AI_HPC"   # WSL
-# ai_hpc_root = "D:/code/AI_HPC"      # Windows 过渡
+ai_hpc_root = "/path/to/AI_HPC"   # WSL
+# ai_hpc_win_root = "D:/path/to/AI_HPC"  # Windows 过渡（修路/密码）
 default_cluster = "wm2"
 ```
 
@@ -80,7 +80,7 @@ default_cluster = "wm2"
 | `probe-network` / `repair-routes` / `repair-routes-elevated` | 网络 |
 | `doctor` | 综合诊断 |
 | `upload` / `download` / `run` | 薄传输原语 |
-| `quota` / `quota-json` | 存储配额 |
+| `quota` / `quota-json` | 存储配额（**仅** `hpc.sh` / WSL） |
 | `close-session` | 关闭 ControlMaster |
 | `set-password` 等 | **仅** `hpc_wsl.ps1`（DPAPI） |
 

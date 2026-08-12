@@ -141,7 +141,8 @@ if ($PasswordOnlyActions -notcontains $Action) {
         $Config = Join-Path $RepoRoot ("configs\hpc_ai_config.{0}.json" -f $Cluster)
     }
     if (-not (Test-Path -LiteralPath $Config)) {
-        throw "Config file not found: $Config"
+        $example = Join-Path $RepoRoot ("configs\hpc_ai_config.{0}.example.json" -f $Cluster)
+        throw "Config file not found: $Config (copy and edit $example)"
     }
 
     $Cfg = Get-Content -LiteralPath $Config -Encoding UTF8 | ConvertFrom-Json
@@ -650,43 +651,7 @@ switch ($Action) {
         Write-Output $output
     }
 
-    "quota" {
-        $quotaTool = [string](Get-ConfigProperty $Cfg "quota_tool" "")
-        if ([string]::IsNullOrWhiteSpace($quotaTool)) {
-            throw "Config has no quota_tool. Check $Config"
-        }
-        $clusterLabel = [string](Get-ConfigProperty $Cfg "cluster_label" $ClusterName)
-        Write-Host ("Querying storage quota on {0} ({1}) via login node." -f $clusterLabel, $quotaTool) -ForegroundColor Cyan
-        $output = Invoke-HpcSshCapture -Spec $LoginSpec -RemoteCommand $quotaTool
-        Write-Host $output
-        Write-Output $output
-    }
-
-    "quota-json" {
-        $quotaTool = [string](Get-ConfigProperty $Cfg "quota_tool" "")
-        if ([string]::IsNullOrWhiteSpace($quotaTool)) {
-            throw "Config has no quota_tool. Check $Config"
-        }
-        $QuotaLib = Join-Path $PSScriptRoot "hpc_quota_lib.ps1"
-        if (-not (Test-Path -LiteralPath $QuotaLib)) {
-            throw "Quota parser not found: $QuotaLib"
-        }
-        . $QuotaLib
-        try {
-            $output = Invoke-HpcSshCapture -Spec $LoginSpec -RemoteCommand $quotaTool
-            $payload = ConvertTo-HpcQuotaJson -Text $output -QueryCommand $quotaTool -Cluster $ClusterName
-            $json = $payload | ConvertTo-Json -Depth 6 -Compress:$false
-            Write-Output $json
-        }
-        catch {
-            $errorPayload = [ordered]@{
-                status        = "failed"
-                cluster       = $ClusterName
-                query_command = $quotaTool
-                error         = $_.Exception.Message
-            }
-            Write-Output ($errorPayload | ConvertTo-Json -Depth 4 -Compress:$false)
-            exit 1
-        }
+    { $_ -in @("quota", "quota-json") } {
+        throw ("Action '{0}' is WSL-only. Use: ./scripts/hpc.sh --cluster {1} --action {0}" -f $Action, $ClusterName)
     }
 }

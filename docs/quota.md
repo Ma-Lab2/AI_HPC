@@ -19,20 +19,14 @@
 ## 用法
 
 ```bash
-# WSL（推荐）
+# WSL（唯一入口）
 ./scripts/hpc.sh --cluster wm2 --action quota
 ./scripts/hpc.sh --cluster wm2 --action quota-json
 ```
 
-```powershell
-# Windows（过渡）
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action quota
-.\scripts\hpc_wsl.ps1 -Cluster wmsk1 -Action quota-json
-```
-
 在 login 节点执行配置中的 `quota_tool`。需先有可用 SSH 会话（`ensure-session`）。连接说明见 [`connection.md`](connection.md)。
 
-`quota-json` 由 `scripts/hpc_quota_lib.py`（WSL）或 `hpc_quota_lib.ps1`（Windows）解析，schema 一致；stdout **仅** JSON，供外仓 preflight 消费。
+`quota-json` 由 `scripts/hpc_quota_lib.py` 解析；stdout **仅** JSON，供外仓 preflight 消费。Windows `hpc_wsl.ps1` 若误调 `quota` / `quota-json` 会软拒绝并指向 `hpc.sh`。
 
 等价于：
 

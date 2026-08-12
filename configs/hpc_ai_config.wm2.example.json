@@ -4,14 +4,14 @@
   "quota_tool": "/lustre/tools/quota",
   "connection_mode": "wsl_ssh",
   "control_persist": "24h",
-  "user": "2301110320",
+  "user": "YOUR_PKU_ID",
   "login_host": "wm2-login.pku.edu.cn",
   "data_host": "wm2-data.pku.edu.cn",
   "data_probe_token": "wm2-data",
   "login_probe_token": "wm2-login",
   "hpc_endpoints": {
-    "login_ip": "115.27.162.34",
-    "data_ip": "115.27.162.40"
+    "login_ip": "203.0.113.10",
+    "data_ip": "203.0.113.11"
   },
   "hpc_tcp_port": 22,
   "hpc_tcp_timeout_sec": 5

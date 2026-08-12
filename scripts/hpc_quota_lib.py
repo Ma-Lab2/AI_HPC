@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Parse GPFS / Lustre quota tool output into the quota-json schema.
 
-Schema matches scripts/hpc_quota_lib.ps1 so pipeline / SMILEI consumers stay compatible.
+Sole parser for quota-json; schema is stable for pipeline / SMILEI consumers.
 """
 
 from __future__ import annotations

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.ai_hpc/schemas/hpc_ai_config.v1.json",
+  "title": "hpc_ai_config.v1",
+  "description": "Per-cluster connection config for AI_HPC (WSL hpc.sh / Windows hpc_wsl.ps1).",
+  "type": "object",
+  "required": [
+    "cluster",
+    "user",
+    "login_host",
+    "data_host",
+    "quota_tool"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "cluster": {
+      "type": "string",
+      "enum": ["wm1", "wmsk1", "wm2"]
+    },
+    "cluster_label": {
+      "type": "string",
+      "minLength": 1
+    },
+    "quota_tool": {
+      "type": "string",
+      "minLength": 1
+    },
+    "connection_mode": {
+      "type": "string",
+      "minLength": 1
+    },
+    "control_persist": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*[smhdw]$"
+    },
+    "user": {
+      "type": "string",
+      "minLength": 1
+    },
+    "login_host": {
+      "type": "string",
+      "minLength": 1
+    },
+    "data_host": {
+      "type": "string",
+      "minLength": 1
+    },
+    "data_probe_token": {
+      "type": "string",
+      "minLength": 1
+    },
+    "login_probe_token": {
+      "type": "string",
+      "minLength": 1
+    },
+    "hpc_endpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "login_ip": { "type": "string" },
+        "data_ip": { "type": "string" }
+      }
+    },
+    "hpc_tcp_port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "hpc_tcp_timeout_sec": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "hpc_banner_timeout_sec": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

@@ -11,7 +11,7 @@ KillMode=process
 Environment=HPC_WATCHDOG_CLUSTERS=wm2
 Environment=HPC_POWERSHELL_EXE=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
-ExecStart=/home/chr/HPC/AI_HPC/scripts/hpc_watchdog.sh
+ExecStart=@AI_HPC_ROOT@/scripts/hpc_watchdog.sh
 Nice=10
 
 [Install]
