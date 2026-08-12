@@ -23,7 +23,8 @@ param(
         "download",
         "run",
         "quota",
-        "quota-json"
+        "quota-json",
+        "transfer-apply"
     )]
     [string]$Action,
 
@@ -651,7 +652,7 @@ switch ($Action) {
         Write-Output $output
     }
 
-    { $_ -in @("quota", "quota-json") } {
+    { $_ -in @("quota", "quota-json", "transfer-apply") } {
         throw ("Action '{0}' is WSL-only. Use: ./scripts/hpc.sh --cluster {1} --action {0}" -f $Action, $ClusterName)
     }
 }

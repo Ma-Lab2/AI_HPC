@@ -1,7 +1,15 @@
 # Example hpc_transfer.toml (schema_version = 1)
 # Place at: <case_root>/hpc_transfer.toml
 # Validate:
-#   .\scripts\validate-manifest.ps1 -ManifestPath <case_root>\hpc_transfer.toml
+#   python3 scripts/validate_manifest.py --manifest <case_root>/hpc_transfer.toml
+# Apply (WSL):
+#   ./scripts/hpc.sh --cluster wm2 --action transfer-apply \
+#     --manifest <case_root>/hpc_transfer.toml \
+#     --remote-root /lustre/home/USER/jobdir --phase upload
+#   ./scripts/hpc.sh --cluster wm2 --action transfer-apply \
+#     --manifest <case_root>/hpc_transfer.toml \
+#     --remote-root /lustre/home/USER/jobdir --phase download --stage test
+# Note: glob entries (e.g. smilei-test-*.out below) fail transfer-apply v1; use explicit paths or low-level download.
 
 schema_version = 1
 

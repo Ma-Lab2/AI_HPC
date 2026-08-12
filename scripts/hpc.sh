@@ -17,6 +17,11 @@ REMOTE_PATH=""
 REMOTE_COMMAND=""
 HOST_ROLE=""
 CONFIG_PATH=""
+MANIFEST_PATH=""
+CASE_ROOT=""
+REMOTE_ROOT=""
+TRANSFER_PHASE="upload"
+TRANSFER_STAGE=""
 WAIT_NETWORK=0
 WAIT_INTERVAL_SEC=15
 WAIT_MAX_SEC=300
@@ -27,13 +32,18 @@ Usage: hpc.sh --cluster wm1|wmsk1|wm2 --action <name> [options]
 
 Actions:
   ensure-session, connect, session-status, close-session, doctor
-  upload, download, run, quota, quota-json
+  upload, download, transfer-apply, run, quota, quota-json
   repair-routes, repair-routes-elevated
 
 Options:
   --local-path PATH
   --remote-path PATH
   --remote-command CMD
+  --manifest PATH        transfer-apply: hpc_transfer.toml
+  --case-root PATH       transfer-apply: defaults to manifest parent dir
+  --remote-root PATH     transfer-apply: remote job/case root (POSIX)
+  --phase upload|download transfer-apply phase (default: upload)
+  --stage NAME           transfer-apply download when download_default is stage-keyed
   --host-role Data|Login
   --config PATH
   --wait                 On network failure: retry every 15s up to 5min
@@ -52,6 +62,11 @@ while [[ $# -gt 0 ]]; do
     --local-path) LOCAL_PATH="${2:-}"; shift 2 ;;
     --remote-path) REMOTE_PATH="${2:-}"; shift 2 ;;
     --remote-command) REMOTE_COMMAND="${2:-}"; shift 2 ;;
+    --manifest) MANIFEST_PATH="${2:-}"; shift 2 ;;
+    --case-root) CASE_ROOT="${2:-}"; shift 2 ;;
+    --remote-root) REMOTE_ROOT="${2:-}"; shift 2 ;;
+    --phase) TRANSFER_PHASE="${2:-}"; shift 2 ;;
+    --stage) TRANSFER_STAGE="${2:-}"; shift 2 ;;
     --host-role) HOST_ROLE="${2:-}"; shift 2 ;;
     --config) CONFIG_PATH="${2:-}"; shift 2 ;;
     --wait) WAIT_NETWORK=1; shift ;;
@@ -63,7 +78,7 @@ done
 [[ -n "$ACTION" ]] || { usage; die "--action is required"; }
 
 case "$ACTION" in
-  doctor|ensure-session|connect|session-status|close-session|upload|download|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session) ;;
+  doctor|ensure-session|connect|session-status|close-session|upload|download|transfer-apply|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session) ;;
   set-password|password-status|clear-password)
     die "Action '$ACTION' stays on Windows (DPAPI). Use hpc_wsl.ps1."
     ;;
@@ -505,6 +520,51 @@ action_upload() {
   fi
 }
 
+action_transfer_apply() {
+  [[ -n "$MANIFEST_PATH" ]] || die "transfer-apply requires --manifest"
+  [[ -n "$REMOTE_ROOT" ]] || die "transfer-apply requires --remote-root"
+  [[ -f "$MANIFEST_PATH" ]] || die "manifest not found: $MANIFEST_PATH"
+  case "$TRANSFER_PHASE" in
+    upload|download) ;;
+    *) die "transfer-apply --phase must be upload or download (got: $TRANSFER_PHASE)" ;;
+  esac
+
+  local plan_args=(
+    "${SCRIPT_DIR}/hpc_transfer_lib.py" plan
+    --manifest "$MANIFEST_PATH"
+    --remote-root "$REMOTE_ROOT"
+    --phase "$TRANSFER_PHASE"
+  )
+  if [[ -n "$CASE_ROOT" ]]; then
+    plan_args+=(--case-root "$CASE_ROOT")
+  fi
+  if [[ -n "$TRANSFER_STAGE" ]]; then
+    plan_args+=(--stage "$TRANSFER_STAGE")
+  fi
+
+  local ops_json
+  ops_json="$(python3 "${plan_args[@]}")" || die "transfer plan failed (see stderr)"
+
+  local op_count
+  op_count="$(python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' <<<"$ops_json")"
+  log "transfer-apply: phase=${TRANSFER_PHASE} ops=${op_count} manifest=${MANIFEST_PATH}"
+
+  local index=0
+  while IFS=$'\t' read -r local_path remote_path; do
+    index=$((index + 1))
+    LOCAL_PATH="$local_path"
+    REMOTE_PATH="$remote_path"
+    log "transfer-apply [${index}/${op_count}] ${TRANSFER_PHASE}: ${LOCAL_PATH} -> ${REMOTE_PATH}"
+    if [[ "$TRANSFER_PHASE" == "upload" ]]; then
+      action_upload
+    else
+      action_download
+    fi
+  done < <(printf '%s' "$ops_json" | python3 -c 'import json,sys
+for op in json.load(sys.stdin):
+    print(op["local"] + "\t" + op["remote"])')
+}
+
 action_download() {
   [[ -n "$LOCAL_PATH" && -n "$REMOTE_PATH" ]] || die "download requires --local-path and --remote-path"
   local spec remote remote_leaf as_file=0
@@ -594,6 +654,7 @@ case "$ACTION" in
     ;;
   upload) action_upload ;;
   download) action_download ;;
+  transfer-apply) action_transfer_apply ;;
   run) action_run ;;
   quota) action_quota ;;
   quota-json) action_quota_json ;;

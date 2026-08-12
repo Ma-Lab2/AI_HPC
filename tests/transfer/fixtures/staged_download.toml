@@ -1,0 +1,13 @@
+schema_version = 1
+
+[[upload]]
+local = "run.sh"
+remote = "run.sh"
+
+[[download_default.test]]
+local = "preflight.json"
+remote = "preflight.json"
+
+[[download_default.run]]
+local = "summary.json"
+remote = "summary.json"

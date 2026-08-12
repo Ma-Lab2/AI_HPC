@@ -55,13 +55,33 @@ cd $env:AI_HPC_WIN_ROOT   # 例如 D:\path\to\AI_HPC
 
 ## 传输原语
 
+低层原语（单路径对）：
+
 ```bash
 ./scripts/hpc.sh --cluster wm2 --action upload \
   --local-path /path/local --remote-path /remote/path
 
 ./scripts/hpc.sh --cluster wm2 --action download \
   --remote-path /remote/path --local-path /path/local
+```
 
+推荐：外仓算例根的 `hpc_transfer.toml`（`hpc_transfer.v1`）经 `transfer-apply` 批量执行：
+
+```bash
+./scripts/hpc.sh --cluster wm2 --action transfer-apply \
+  --manifest /path/to/case/hpc_transfer.toml \
+  --case-root /path/to/case \
+  --remote-root /lustre/home/USER/jobdir \
+  --phase upload
+
+# stage-keyed download_default 需 --stage
+./scripts/hpc.sh --cluster wm2 --action transfer-apply \
+  --manifest /path/to/case/hpc_transfer.toml \
+  --remote-root /lustre/home/USER/jobdir \
+  --phase download --stage test
+```
+
+```bash
 ./scripts/hpc.sh --cluster wm2 --action run --remote-command 'sbatch run.sh'
 ./scripts/hpc.sh --cluster wm2 --action quota
 ```
@@ -75,6 +95,7 @@ cd $env:AI_HPC_WIN_ROOT   # 例如 D:\path\to\AI_HPC
 | `repair-routes` / `repair-routes-elevated` | 调 Windows 修 `/32`（后者 UAC，可持久化） |
 | `doctor` | WSL / DNS / banner / 会话 / TOTP / DPAPI |
 | `upload` / `download` / `run` / `quota` / `quota-json` | 传输与配额 |
+| `transfer-apply` | 清单驱动批量传输（**仅** WSL `hpc.sh`） |
 | `close-session` | 关闭 ControlMaster |
 | `set-password` 等 | **仅** `hpc_wsl.ps1`（DPAPI） |
 
@@ -85,7 +106,7 @@ configs/           hpc_ai_config.*.example.json（模板）；本地 *.json 见 
 docs/              connection / consumer_contract / config / quota / 稳定性交接
 docs/archive/      本仓归档指针（完整 WSL 方案在 pipeline/docs/archive）
 schemas/           hpc_transfer.v1 · hpc_ai_config.v1
-scripts/           hpc.sh（WSL）、hpc_wsl.ps1（Windows）、会话/路由/TOTP；配额解析见 hpc_quota_lib.py
+scripts/           hpc.sh（WSL）、hpc_wsl.ps1（Windows）、会话/路由/TOTP；配额见 hpc_quota_lib.py；传输规划见 hpc_transfer_lib.py
 scripts/systemd/   user timer 源文件
 ```
 

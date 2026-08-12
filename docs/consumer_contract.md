@@ -8,7 +8,7 @@
 
 | 项 | 状态 |
 |----|------|
-| 契约（I1+I2）+ `hpc_transfer.v1` | **已交付** |
+| 契约（I1+I2）+ `hpc_transfer.v1` | **已交付**（含 `transfer-apply`） |
 | Windows 连接层集成（三集群门禁） | **已落地** — 2026-07-14 |
 | WSL 原生入口 `hpc.sh` | **已落地** — 2026-08-07；pipeline `invoke_ai_hpc` 非 win32 走此路径 |
 | connection / TOTP / Anycast 门禁（wm2） | **已通过** — 2026-08-07 |
@@ -27,7 +27,7 @@ export AI_HPC_ROOT=/path/to/AI_HPC
 ## 后续（可选）
 
 1. 多集群 smoke：wm1 / wmsk1
-2. 外仓算例根放置 `hpc_transfer.toml`，`validate_manifest.py` / `validate-manifest.ps1` 校验
+2. 外仓算例根放置 `hpc_transfer.toml`，`validate_manifest.py` / `validate-manifest.ps1` 校验；上传/下载经 `transfer-apply`
 3. SMILEI/FLASH 的 `common.py` 在各仓迁 WSL 时改为调 `hpc.sh`（五仓续迁搁置）
 
 ### 日常验收
@@ -36,6 +36,11 @@ export AI_HPC_ROOT=/path/to/AI_HPC
 ./scripts/hpc.sh --cluster wm2 --action doctor
 ./scripts/hpc.sh --cluster wm2 --action ensure-session
 python3 scripts/validate_manifest.py --manifest schemas/hpc_transfer.v1.example.toml
+./scripts/hpc.sh --cluster wm2 --action transfer-apply \
+  --manifest schemas/hpc_transfer.v1.example.toml \
+  --case-root . \
+  --remote-root /lustre/home/USER/jobdir \
+  --phase upload
 ```
 
 ---
@@ -79,7 +84,8 @@ default_cluster = "wm2"
 | `session-status` | data/login：healthy / stale / missing |
 | `probe-network` / `repair-routes` / `repair-routes-elevated` | 网络 |
 | `doctor` | 综合诊断 |
-| `upload` / `download` / `run` | 薄传输原语 |
+| `upload` / `download` / `run` | 薄传输原语（低层；推荐清单驱动 `transfer-apply`） |
+| `transfer-apply` | 按 `hpc_transfer.toml` 批量上传/下载（**仅** `hpc.sh` / WSL） |
 | `quota` / `quota-json` | 存储配额（**仅** `hpc.sh` / WSL） |
 | `close-session` | 关闭 ControlMaster |
 | `set-password` 等 | **仅** `hpc_wsl.ps1`（DPAPI） |
@@ -88,6 +94,7 @@ default_cluster = "wm2"
 
 - 权威 schema：`schemas/hpc_transfer.v1.json`
 - 外仓算例根：`hpc_transfer.toml`；不含 cluster / Slurm / module
+- 运行时：`transfer-apply` 校验清单 → 规划路径 → 复用 `upload`/`download` 传输；`download_optional` 与 glob 模式在 v1 apply 中未实现（glob 会报错）
 
 ### 节点约定
 
@@ -111,4 +118,4 @@ default_cluster = "wm2"
 
 ---
 
-*最后更新：2026-08-07 — WSL 入口归档为现行；Windows 示例收入归档*
+*最后更新：2026-08-12 — 增加 `transfer-apply`（WSL-only）*

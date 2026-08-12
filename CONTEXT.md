@@ -7,6 +7,9 @@ Domain glossary for AI_HPC. Terms here are the project's ubiquitous language.
 ### WSL 入口 (`hpc.sh`)
 外仓与 agent 调用连接层的**唯一推荐接口**。日常会话、传输、远端命令、配额均经此入口。
 
+### 传输清单应用 (`transfer-apply`)
+校验外仓 `hpc_transfer.toml`（`hpc_transfer.v1`），规划本地/远端路径对，再复用 `upload`/`download` 传输。**仅**经 WSL `hpc.sh`。`--phase` 默认 `upload`；stage-keyed `download_default` 时 download 须 `--stage`。v1 拒绝 glob 模式与 `download_optional`。Windows `hpc_wsl.ps1` 误调时 **软拒绝**（同 quota 策略）。
+
 ### 配额 JSON (`quota-json`)
 在 login 节点执行集群 `quota_tool` 后，将原始输出解析成固定 schema 的 JSON（stdout 仅 JSON）。供外仓 preflight 消费。
 
