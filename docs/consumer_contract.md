@@ -13,14 +13,13 @@
 | WSL 原生入口 `hpc.sh` | **已落地** — 2026-08-07；pipeline `invoke_ai_hpc` 非 win32 走此路径 |
 | connection / TOTP / Anycast 门禁（wm2） | **已通过** — 2026-08-07 |
 
-**推荐调用（WSL）：**
+**推荐调用（WSL）：** 外仓指针解析到 WSL 仓根后：
 
 ```bash
-export AI_HPC_ROOT=/path/to/AI_HPC
-"$AI_HPC_ROOT/scripts/hpc.sh" --cluster wm2 --action ensure-session
+"$ai_hpc_root/scripts/hpc.sh" --cluster wm2 --action ensure-session
 ```
 
-密码管理：`./scripts/hpc.sh --action store-credentials`（WSL 一步两次 CLI 提示；门户密码仍落 Windows DPAPI）。
+**首次清单（成员在仓内完成）：** 集群配置 → `./scripts/hpc.sh --action store-credentials`（无 `--cluster`，两次 CLI 提示）→ Windows Ivanti → `./scripts/hpc.sh --cluster <集群> --action repair-routes-elevated`（UAC）→ 外仓 `config/hpc.toml` 只写 `ai_hpc_root` → `ln -s` 技能到 `~/.agents/skills/hpc`。详见仓根 `README.md`。
 
 ---
 
