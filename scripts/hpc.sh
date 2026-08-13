@@ -123,9 +123,6 @@ eps=cfg.get("hpc_endpoints") or {}
 print(eps.get("data_ip",""))
 PY
 )"
-TCP_PORT="$(json_get hpc_tcp_port 22)"
-BANNER_TIMEOUT="$(json_get hpc_banner_timeout_sec 4)"
-
 [[ -n "$USER_NAME" && -n "$LOGIN_HOST" && -n "$DATA_HOST" ]] || die "incomplete config: $CONFIG_PATH"
 
 LOGIN_SPEC="${USER_NAME}@${LOGIN_HOST}"
@@ -162,76 +159,47 @@ invoke_windows_action() {
   "$POWERSHELL_EXE" -NoProfile -File "$ps1" -Cluster "$CLUSTER" -Action "$win_action"
 }
 
-probe_banner_one() {
-  local host="$1"
-  local ip="$2"
-  python3 - "$host" "$ip" "$TCP_PORT" "$BANNER_TIMEOUT" <<'PY'
-import socket, sys
-host, ip, port_s, timeout_s = sys.argv[1:5]
-port = int(port_s)
-timeout = float(timeout_s)
-targets = []
-if ip:
-    targets.append(ip)
-targets.append(host)
-last = None
-for target in targets:
-    try:
-        s = socket.create_connection((target, port), timeout=timeout)
-        s.settimeout(timeout)
-        data = s.recv(64)
-        s.close()
-        if data.startswith(b"SSH-"):
-            sys.exit(0)
-        last = f"non-ssh banner from {target}"
-    except Exception as e:
-        last = f"{target}: {e}"
-sys.stderr.write(f"banner fail: {last}\n")
-sys.exit(1)
-PY
+network_path_lib() {
+  python3 "${SCRIPT_DIR}/hpc_network_path_lib.py" "$@" --config "$CONFIG_PATH"
 }
 
 probe_network_ok() {
-  probe_banner_one "$LOGIN_HOST" "$LOGIN_IP" \
-    && probe_banner_one "$DATA_HOST" "$DATA_IP"
+  network_path_lib probe
 }
 
-classify_network_failure() {
-  # Best-effort classification via Windows adapters (D4).
-  local info
-  info="$("$POWERSHELL_EXE" -NoProfile -Command '
-$ErrorActionPreference = "SilentlyContinue"
-$up = Get-NetAdapter | Where-Object { $_.Status -eq "Up" }
-$ivanti = @($up | Where-Object { $_.InterfaceDescription -match "Ivanti|Pulse Secure|Corporate" -or $_.Name -match "Ivanti|Pulse|Corporate" }).Count
-$anycast = @($up | Where-Object { $_.InterfaceDescription -match "Anycast" -or $_.Name -match "Anycast" }).Count
-$campusGw = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-  Where-Object { $_.NextHop -like "10.*" -and $_.DestinationPrefix -eq "0.0.0.0/0" }).Count
-Write-Output ("ivanti={0};anycast={1};campus_default={2}" -f $ivanti, $anycast, $campusGw)
-' 2>/dev/null | tr -d '\r' | tail -n1)"
-  local ivanti=0
-  if [[ "$info" =~ ivanti=([0-9]+) ]]; then ivanti="${BASH_REMATCH[1]}"; fi
-  if [[ "$ivanti" -gt 0 ]]; then
-    echo "HPC SSH banner unreachable. Ivanti appears connected but campus path failed — VPN session may be expired; reconnect Ivanti."
-  else
-    echo "HPC SSH banner unreachable and no campus VPN candidate found. Please open Ivanti (campus VPN) and retry."
+report_network_failure() {
+  local repair_needs_elevation=0
+  if [[ "${1:-}" == "--repair-needs-elevation" ]]; then
+    repair_needs_elevation=1
   fi
-  echo "adapter_probe: ${info:-unavailable}"
+  if [[ "$repair_needs_elevation" -eq 1 ]]; then
+    network_path_lib classify --repair-needs-elevation >&2 || true
+  else
+    network_path_lib classify >&2 || true
+  fi
 }
 
 ensure_network() {
-  local started elapsed
+  local started elapsed repair_needs_elevation repair_output
   started="$(date +%s)"
   while true; do
     if probe_network_ok; then
       return 0
     fi
     log "Network probe failed; requesting Windows route repair..."
-    if invoke_windows_action repair-routes; then
+    repair_needs_elevation=0
+    set +e
+    repair_output="$(invoke_windows_action repair-routes 2>&1)"
+    local repair_rc=$?
+    set -e
+    if [[ "$repair_rc" -eq 0 ]]; then
       if probe_network_ok; then
         return 0
       fi
+    elif printf '%s\n' "$repair_output" | grep -Eqi 'repair-routes-elevated|needs administrator'; then
+      repair_needs_elevation=1
     fi
-    classify_network_failure >&2
+    report_network_failure $([[ "$repair_needs_elevation" -eq 1 ]] && echo --repair-needs-elevation)
     if [[ "$WAIT_NETWORK" -ne 1 ]]; then
       return 1
     fi
@@ -338,17 +306,7 @@ action_doctor() {
   getent hosts "$LOGIN_HOST" || true
   getent hosts "$DATA_HOST" || true
   echo ""
-  echo "Network banner probe:"
-  if probe_banner_one "$LOGIN_HOST" "$LOGIN_IP"; then
-    echo "  login: ok"
-  else
-    echo "  login: FAIL"
-  fi
-  if probe_banner_one "$DATA_HOST" "$DATA_IP"; then
-    echo "  data:  ok"
-  else
-    echo "  data:  FAIL"
-  fi
+  network_path_lib doctor || die "doctor: network banner probe failed"
   echo ""
   echo "Session status:"
   action_session_status
@@ -368,7 +326,6 @@ action_doctor() {
     echo "DPAPI password: MISSING"
   fi
   # Fail doctor if core probes fail
-  probe_network_ok || die "doctor: network banner probe failed"
   if ! session_lib is-healthy --role Data || ! session_lib is-healthy --role Login; then
     log_dim "doctor: sessions not ready (run ensure-session)"
   fi
@@ -507,7 +464,7 @@ case "$ACTION" in
     if probe_network_ok; then
       log "banner probe ok for login and data"
     else
-      classify_network_failure
+      report_network_failure
       die "banner probe failed"
     fi
     ;;

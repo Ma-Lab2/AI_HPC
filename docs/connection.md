@@ -11,7 +11,7 @@
 
 ```text
 hpc.sh (WSL)
-  ├── banner 探活（失败才 powershell → hpc_route_lib.ps1 修 /32）
+  ├── hpc_network_path_lib.py（banner 探活；失败才 powershell → hpc_route_lib.ps1 修 /32）
   ├── hpc_ssh_kernel.py（控制面选项 / check / probe / exit）
   ├── hpc_session_lib.py（就绪 / ensure / status / close 唯一权威）
   └── 重建：hpc_ssh_interactive.py（密码 DPAPI + TOTP 自动/手输）
@@ -23,6 +23,7 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | 组件 | 作用 |
 | --- | --- |
 | `scripts/hpc.sh` | WSL 入口 |
+| `scripts/hpc_network_path_lib.py` | 网络路径：SSH banner 探活与失败分类 |
 | `scripts/hpc_totp.py` | TOTP 种子 / 生码 |
 | `scripts/hpc_ssh_kernel.py` | SSH 控制面：选项向量、check/probe/exit |
 | `scripts/hpc_session_lib.py` | 会话就绪 / ensure / status / close |
@@ -39,7 +40,7 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 
 | 层级 | 通过条件 |
 | --- | --- |
-| 网络路径 | data / login 都能读到 SSH banner（**不以 TCP:22 通为准**） |
+| 网络路径 | data / login 都能读到 SSH banner（ident 以 `SSH-` 开头；**不以 TCP:22 通为准**） |
 | SSH 会话 | ControlMaster 存活 **且** remote probe（`echo` + `hostname` token）通过；probe 通过 = ssh 退出 0 **且 stdout**（不含 stderr）同时含 marker 与 hostname token |
 
 部分 VPN（如 Anycast）会出现 TCP:22 通、banner/kex 被 reset → 用校园网关 `/32` 绕开。
@@ -54,8 +55,9 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 | --- | --- |
 | 校内 WLAN，无 VPN | 默认路径 banner 通即可 |
 | 校内 + Anycast | `/32` 钉校园网关（PersistentStore）；已有 TCP 出口不变 |
-| 校外仅 Ivanti | 无校园候选时提示开 Ivanti；`--wait` 可重试 |
-| Ivanti 在但 banner 失败 | 提示 VPN 会话可能过期 |
+| 校外仅 Ivanti | `no_campus_path` — 提示开 Ivanti；`--wait` 可重试 |
+| Ivanti 在但 banner 失败 | `vpn_expired` — VPN 会话可能过期 |
+| 需 UAC 钉 `/32` | `needs_elevation` — 运行 `repair-routes-elevated` |
 
 写/删路由需管理员时走 `repair-routes-elevated`（UAC）；提权默认持久 `/32`。
 

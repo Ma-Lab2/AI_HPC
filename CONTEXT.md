@@ -70,5 +70,30 @@ _Avoid_: 输出 `healthy` / `stale` / `missing`；只交选项字符串而让三
 
 **决策（2026-08-13，#4 grill）：** TCP 端口取 **B**：核从配置纳入 `hpc_tcp_port`（`ssh -p` 与 ControlPath `%p` / stale socket 一致）。不在本切片加 `ConnectTimeout` / `BatchMode`。
 
+### 网络路径
+到 Data 与 Login 的校园网可达：SSH banner 可读即为路径通。banner 通 = TCP 连上且读到的 ident 以 `SSH-` 开头（TCP 连不上可短定为不通）。**两端**都通才算路径通。失败原因面向人（无校园路径、VPN 过期、需提权修路）。不是会话就绪，也不是 OpenSSH 控制面。改 Windows 路由表属修路实现，不属本模块。WSL 侧由本模块执行 banner；Windows 修路内环可用本机探测，但必须同一契约。
+_Avoid_: 以 TCP:22 通充当路径通；把 banner 并进 `healthy`/`stale`/`missing`；把本模块并进会话模块或 SSH 控制核；本切片把 `ensure_network` 的 wait 循环或 UAC 收进本模块；在 WSL 改路由表；提权进程经 WSL 探 banner；Windows 内环另写一套通过谓词；把修路内部 Action 当作对人的失败态。
+
+**决策（2026-08-13，#6 grill）：** 路径 vs 会话/核取 **A**：独立薄模块。会话继续独占就绪；控制核继续独占 OpenSSH 控制面；改路由仍 Windows；`ensure_network` 编排仍留 `hpc.sh`。
+
+**决策（2026-08-13，#6 grill）：** 路径接缝取 **C**：模块在 WSL 侧执行 banner 并给出结构化失败原因。Windows 修路内环用同契约的本机探测；提权进程不经 WSL 探 banner。
+
+**决策（2026-08-13，#6 grill）：** banner 通过取 **A**：ident 以 `SSH-` 开头。不以 `SSH-2.0-` 为谓词；不以 TCP:22 通为路径通。
+
+**决策（2026-08-13，#6 grill）：** 路径范围取 **A**：`ensure_network` / `probe-network` / doctor / 修路成功都要求 Data 与 Login 两端 banner 通。transport 先过路径，再只 ensure 一侧会话。
+
+**决策（2026-08-13，#6 grill）：** 失败分类取 **A**：对外三态 `no_campus_path` / `vpn_expired` / `needs_elevation`。校内 Anycast 且能无提权钉 `/32` 由 agent 修，不进人失败态。
+
+**决策（2026-08-13，#6 grill）：** 网络路径测试取 **A**：stdlib `unittest` + 注入假 TCP/适配器事实，锁 `SSH-` 谓词、两端都通、三态夹具。不连真集群；不以稳定性矩阵为单测门禁；不经 `hpc.sh` 开第二套 CLI 缝。Windows 内环不另起 Pester。
+
+**决策（2026-08-13，#6 grill）：** 消费者切流取 **A**：同切片切完 WSL doctor / `probe-network` / `ensure_network`；删除 bash 内联 banner 与分类。Windows 内环改同一 `SSH-` 契约；`probe-network` 委托 WSL；`repair-routes` / `repair-routes-elevated` 仍本机。不留双探测过渡。
+
+### 网络路径失败原因
+路径不通时给人看的原因：
+- `no_campus_path` — 无校园路径（去开校园网 / Ivanti）
+- `vpn_expired` — Ivanti 在但 banner 仍失败（重连校园 VPN）
+- `needs_elevation` — 需 UAC 才能改 `/32`
+_Avoid_: 把 Windows 修路内部 Action 当作对外原因；只报 unreachable 不分类。
+
 ### 集群配置 (`hpc_ai_config.v1`)
 每集群一份 JSON：`configs/hpc_ai_config.<cluster>.json`（本地、gitignore）。仓库提交 `*.example.json` 无 PII 模板 + `schemas/hpc_ai_config.v1.json`。加载/校验 seam：`scripts/hpc_config_lib.py` 的 `load_config` / `resolve_config_path`；CLI：`validate_config.py`。路径只认 `AI_HPC_ROOT` / `AI_HPC_WIN_ROOT`，禁止硬编码个人路径。

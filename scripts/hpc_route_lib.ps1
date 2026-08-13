@@ -318,8 +318,7 @@ function Test-HpcSshBanner {
     if ([string]::IsNullOrWhiteSpace($Ip)) {
         return $false
     }
-    # Prefer a silent Windows socket read so the OTP popup does not flood with
-    # WSL/ssh noise. Fall back to WSL /dev/tcp if .NET connect fails oddly.
+    $client = $null
     try {
         $client = New-Object System.Net.Sockets.TcpClient
         $async = $client.BeginConnect($Ip, $Port, $null, $null)
@@ -337,29 +336,48 @@ function Test-HpcSshBanner {
             return $false
         }
         $text = [Text.Encoding]::ASCII.GetString($buffer, 0, $read)
-        return ($text -match '(?m)^SSH-2\.0-')
+        return ($text -match '(?m)^SSH-')
     }
     catch {
-        # Fall through to WSL.
-    }
-
-    $bashCmd = 'timeout ' + $TimeoutSec + ' bash -c ''exec 3<>/dev/tcp/' + $Ip + '/' + $Port +
-        ' || exit 1; IFS= read -r -t ' + $TimeoutSec + ' line <&3 || exit 2; printf %s "$line"'' 2>/dev/null'
-    $output = (wsl.exe -- bash -lc $bashCmd 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) {
         return $false
     }
-    return ($output -match '(?m)^SSH-2\.0-')
+    finally {
+        if ($null -ne $client) {
+            try { $client.Close() } catch { }
+        }
+    }
+}
+
+function Test-HpcEndpointBanner {
+    param(
+        [Parameter(Mandatory = $true)][string]$Ip,
+        [Parameter(Mandatory = $true)][string]$HostName
+    )
+    $targets = @()
+    if (-not [string]::IsNullOrWhiteSpace($Ip) -and $Ip -notmatch ':') {
+        $targets += $Ip
+    }
+    if (-not [string]::IsNullOrWhiteSpace($HostName)) {
+        $targets += $HostName
+    }
+    foreach ($target in $targets) {
+        if (Test-HpcSshBanner -Ip $target) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Get-HpcNetworkProbeMap {
-    $loginTarget = Get-HpcTcpProbeTarget -Ip $script:HpcLoginIp -HostName $script:HpcLoginHost
-    $dataTarget = Get-HpcTcpProbeTarget -Ip $script:HpcDataIp -HostName $script:HpcDataHost
-    $loginTcp = Test-HpcTcpPort -Ip $loginTarget
-    $dataTcp = Test-HpcTcpPort -Ip $dataTarget
+    $loginTcp = Test-HpcTcpPort -Ip (Get-HpcTcpProbeTarget -Ip $script:HpcLoginIp -HostName $script:HpcLoginHost)
+    $dataTcp = Test-HpcTcpPort -Ip (Get-HpcTcpProbeTarget -Ip $script:HpcDataIp -HostName $script:HpcDataHost)
     # Skip banner wait when TCP already fails (banner cannot succeed).
-    $loginBanner = if ($loginTcp) { Test-HpcSshBanner -Ip $loginTarget } else { $false }
-    $dataBanner = if ($dataTcp) { Test-HpcSshBanner -Ip $dataTarget } else { $false }
+    $loginBanner = if ($loginTcp) {
+        Test-HpcEndpointBanner -Ip $script:HpcLoginIp -HostName $script:HpcLoginHost
+    } else { $false }
+    $dataBanner = if ($dataTcp) {
+        Test-HpcEndpointBanner -Ip $script:HpcDataIp -HostName $script:HpcDataHost
+    } else { $false }
     return @{
         Cluster = $script:HpcCluster
         LoginIp = $script:HpcLoginIp

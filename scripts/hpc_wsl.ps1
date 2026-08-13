@@ -208,11 +208,7 @@ switch ($Action) {
     }
 
     "probe-network" {
-        $probe = Get-HpcNetworkProbeMap
-        Show-HpcNetworkDiagnostics
-        if (-not $probe.Ready) {
-            throw "HPC SSH banner probe failed for one or both endpoints."
-        }
+        Invoke-WslHpcSh -WslAction probe-network -WslCluster $ClusterName
     }
 
     "repair-routes" {
