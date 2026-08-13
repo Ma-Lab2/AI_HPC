@@ -14,7 +14,8 @@ hpc.sh (WSL)
   ├── hpc_network_path_lib.py（banner 探活；失败才 powershell → hpc_route_lib.ps1 修 /32）
   ├── hpc_ssh_kernel.py（控制面选项 / check / probe / exit）
   ├── hpc_session_lib.py（就绪 / ensure / status / close 唯一权威）
-  └── 重建：hpc_ssh_interactive.py（密码 DPAPI + TOTP 自动/手输）
+  ├── hpc_credentials_lib.py（门户密码取出 / TOTP 生码 / 配置状态）
+  └── 重建：hpc_ssh_interactive.py（keyboard-interactive 自动填答；凭据来自凭据模块）
 ```
 
 VPN 留在 Windows；NAT 下 Windows `/32` 主机路由对 WSL 出站同等生效。  
@@ -24,10 +25,11 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | --- | --- |
 | `scripts/hpc.sh` | WSL 入口 |
 | `scripts/hpc_network_path_lib.py` | 网络路径：SSH banner 探活与失败分类 |
-| `scripts/hpc_totp.py` | TOTP 种子 / 生码 |
+| `scripts/hpc_credentials_lib.py` | 凭据：门户密码取出、TOTP 生码、配置状态 |
+| `scripts/hpc_totp.py` | TOTP 种子写入 CLI（内部委托凭据模块） |
 | `scripts/hpc_ssh_kernel.py` | SSH 控制面：选项向量、check/probe/exit |
 | `scripts/hpc_session_lib.py` | 会话就绪 / ensure / status / close |
-| `scripts/hpc_ssh_interactive.py` | PTY：密码 + OTP（会话库内部调用） |
+| `scripts/hpc_ssh_interactive.py` | PTY：keyboard-interactive 自动填答（凭据模块提供密码与 TOTP 码） |
 | `scripts/hpc_route_lib.ps1` | Windows 侧 banner / 修路由（偶发） |
 | `scripts/hpc_wsl.ps1` | Windows：DPAPI 密码、提权修路；会话 action 委托 WSL |
 
@@ -70,7 +72,7 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 ./scripts/hpc.sh --cluster wm2 --action session-status
 ```
 
-有 TOTP 种子时零输入（data + login 各自动填一次）。无种子则交互手输 OTP。
+有 TOTP 种子且门户密码已配置时零输入（data + login 各由建连助手自动应答 keyboard-interactive）。无种子则交互手输 OTP。
 
 ---
 

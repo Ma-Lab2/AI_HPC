@@ -33,14 +33,18 @@ _Avoid_: 仅以 ControlMaster 或 TCP:22 充当“会话健康”；把 banner/V
 **决策（2026-08-12，#1 grill）：** 就绪定义取 **A**（上表）。Windows 侧与 WSL / `session-status` / `connection.md` 必须同义；不得保留“healthy = 仅 control”的并行语义。
 
 ### 会话模块
-连接层中判定就绪、重建、查询与关闭 SSH 会话的权威。Data / Login 两侧同一契约。`hpc.sh` 是调用它的 CLI 壳；建连交互（密码 + TOTP）仍由 interactive 助手执行，但不对外暴露第二套就绪语义。网络路径（banner / 修路由）由 `hpc.sh` 在调用会话库 **之前** 处理，不属本模块。
+连接层中判定就绪、重建、查询与关闭 SSH 会话的权威。Data / Login 两侧同一契约。`hpc.sh` 是调用它的 CLI 壳；建连交互（密码 + TOTP）仍由建连助手执行，但不对外暴露第二套就绪语义。网络路径（banner / 修路由）由 `hpc.sh` 在调用会话库 **之前** 处理，不属本模块。
 _Avoid_: 在 PowerShell 再实现一套 ensure/ready；把 SSH 选项/probe 方言或传输重试并进本模块（方言属 SSH 控制核；payload 重试仍留 `hpc.sh`）；会话库内部修 VPN/路由。
 
 **决策（2026-08-13，#1 grill）：** 抽出独立会话库（实现落点 `hpc_session_lib.py`）。`hpc.sh` 变薄 wrapper。`transport_ssh` / `transport_scp` 本切片仍可由 bash 调 SSH/SCP，但必须先经该库 `ensure`。Windows 只留 DPAPI 与提权修路。
 
+### 建连助手
+会话模块在某一侧非 `healthy`、需要新建 ControlMaster 时拉起的程序（实现落点 `hpc_ssh_interactive.py`）。校园门户的 SSH 仍用 keyboard-interactive：会问门户密码和 TOTP。有凭据时由本程序**自动填入**（密码来自凭据模块，TOTP 码在提问当时生成），人不用打字。无 TOTP 种子时才在终端手输验证码。不是就绪权威，也不保存凭据。
+_Avoid_: 把本程序理解成「每次连超算还要人输入密码」；把「interactive」当成第二套 `ensure-session`；让助手自己解密 DPAPI 或读 TOTP 种子（取出属凭据模块）；把助手并进 SSH 控制核。
+
 ### 会话公开接缝
 会话库独占就绪判定、ensure、status、close、open。载荷命令只经 `transport_ssh` / `transport_scp`（内部先 ensure）。upload / download / run / quota / transfer-apply 不得直接 `ssh`/`scp`。doctor / session-status / watchdog 只消费会话库或 CLI `ensure-session`，不复制 probe。控制面 check/probe/exit 由 SSH 控制核执行；会话库对外仍不暴露它们。
-_Avoid_: 在 action 里旁路调用 `ssh`；在会话库 / interactive / bash 再写一份 probe。
+_Avoid_: 在 action 里旁路调用 `ssh`；在会话库 / 建连助手 / bash 再写一份 probe。
 
 **决策（2026-08-13，#1 grill）：** 公开接缝取 **A**（两层、禁止旁路）。
 
@@ -55,7 +59,7 @@ _Avoid_: 在 action 里旁路调用 `ssh`；在会话库 / interactive / bash �
 **决策（2026-08-13，#1 grill）：** 消费者切流取 **A**：同一切片抽出会话库并切完 doctor / transport / Windows 委托与删除；不留 bash/Python 双 ready 过渡。watchdog 与 transfer-apply 保持现有调用方式（CLI / transport），内部改走新接缝。
 
 ### SSH 控制核
-连接层中 OpenSSH **控制面**的权威：选项向量、ControlPath 身份（含配置中的 TCP 端口），以及执行 `-O check` / probe / `-O exit`（含 stale socket 路径）。返回控制面事实（control 是否在、probe 是否通过），由会话模块映射为就绪三态。不是 payload `ssh`/`scp`，也不是网络修复。interactive 的 PTY 建连仍留助手；建连后 probe 走本核。
+连接层中 OpenSSH **控制面**的权威：选项向量、ControlPath 身份（含配置中的 TCP 端口），以及执行 `-O check` / probe / `-O exit`（含 stale socket 路径）。返回控制面事实（control 是否在、probe 是否通过），由会话模块映射为就绪三态。不是 payload `ssh`/`scp`，也不是网络修复。PTY 建连仍留建连助手；建连后 probe 走本核。
 _Avoid_: 输出 `healthy` / `stale` / `missing`；只交选项字符串而让三处各自起 ssh、各自解释 probe；本切片把 transport 重试或 `ensure_network` 收进本核；把本核并进会话模块；在 bash 手写第二份 `SSH_OPTS`；每次载荷再起一次 Python 要 flags；把 ControlPath/socket 端口写死为 `:22`。
 
 **决策（2026-08-13，#4 grill）：** 核 vs 会话取 **A**：独立薄核。会话模块继续独占就绪；payload 传输仍由 bash 执行。
@@ -94,6 +98,34 @@ _Avoid_: 以 TCP:22 通充当路径通；把 banner 并进 `healthy`/`stale`/`mi
 - `vpn_expired` — Ivanti 在但 banner 仍失败（重连校园 VPN）
 - `needs_elevation` — 需 UAC 才能改 `/32`
 _Avoid_: 把 Windows 修路内部 Action 当作对外原因；只报 unreachable 不分类。
+
+### 凭据模块
+连接层中取出门户密码与 TOTP 的权威。在 WSL 侧执行取出：密码经 Windows 解密 adapter；TOTP 码在验证码提示出现时生成（含窗口边界等待）。会话模块决定何时建连；只有建连助手向本模块要门户密码明文和 TOTP 码。会话可用「密码是否已配置」做快失败，不取出口令。Windows 残留入口仍负责 DPAPI **写入**（set/status/clear），不提供取密 CLI。doctor 只问配置是否有效，不拿明文。种子明文不对外。不经 `HPC_SSH_PASSWORD` / `HPC_SSH_OTP` 搬运。不是会话就绪，也不是 OpenSSH 控制面或网络路径。
+_Avoid_: 把本模块并进会话模块或建连助手；本切片把建连、就绪或 UAC 收进本模块；在会话库或 bash 再写一份取出；公开 Windows get-password；把门户密码迁到 WSL；两边各留一套取出；在 ssh 启动前预生成 TOTP 码；对外交出 TOTP 种子；会话模块读取或转发门户密码明文；用环境变量在进程间传密码。
+
+**决策（2026-08-13，#5 grill）：** 凭据 vs 会话/助手取 **A**：独立薄模块。会话继续独占就绪；建连助手继续填 PTY；Windows 继续独占 DPAPI 写入。
+
+**决策（2026-08-13，#5 grill）：** 凭据接缝取 **A**：模块在 WSL 取出。密码走 DPAPI adapter；TOTP 走本机种子。Windows 只留 set/status/clear。doctor 问模块配置状态，不拿明文。
+
+**决策（2026-08-13，#5 grill）：** 模块对外取 **A**：提供门户密码，以及提示出现时生成 TOTP 码。不交出种子。不在 open 时预生成码。
+
+**决策（2026-08-13，#5 grill）：** 明文可见范围取 **A**：只有建连助手向模块要门户密码。会话不取出口令；取消 `HPC_SSH_PASSWORD` / `HPC_SSH_OTP` 搬运。
+
+**决策（2026-08-13，#5 grill）：** 凭据测试取 **A**：stdlib `unittest` + 注入假密码仓库与假种子/时钟。锁已配置/缺密、生码与窗口边界等待。会话单测不经本模块。不解密真 DPAPI；不以真机 ensure 为单测门禁；不另起 Pester。
+
+**决策（2026-08-13，#5 grill）：** 消费者切流取 **A**：同切片切完会话（不再解密）、建连助手（只向模块要密码和 TOTP 码）、doctor（配置状态走模块）。删除 env 传密与 bash `Test-Path`。Windows set/status/clear 仍本机。不留第二套取出。
+
+### 门户密码
+SSH 建连时填给校园门户的口令。由凭据模块取出，且仅建连助手在填写提示时获取。写入仍只在 Windows DPAPI。不是 TOTP。
+_Avoid_: 把门户密码存进 WSL；把 set-password 做成 WSL action；把密码和 TOTP 种子当成同一种秘密；会话模块持有或转发明文。
+
+### TOTP 种子
+生一次性验证码用的本地秘密。存在 WSL；由凭据模块确认有效并用来生码。种子本身不发给 SSH，也不交给会话或建连助手。
+_Avoid_: 把种子当口令放进环境变量；把种子和门户密码合成一份存储；对外 API 返回种子字符串。
+
+### TOTP 码
+由种子派生的一次性验证码。只在 PTY 验证码提示出现时由凭据模块生成。
+_Avoid_: 在启动 ssh 之前生成并传递；把码和门户密码一次性打包给会话。
 
 ### 集群配置 (`hpc_ai_config.v1`)
 每集群一份 JSON：`configs/hpc_ai_config.<cluster>.json`（本地、gitignore）。仓库提交 `*.example.json` 无 PII 模板 + `schemas/hpc_ai_config.v1.json`。加载/校验 seam：`scripts/hpc_config_lib.py` 的 `load_config` / `resolve_config_path`；CLI：`validate_config.py`。路径只认 `AI_HPC_ROOT` / `AI_HPC_WIN_ROOT`，禁止硬编码个人路径。

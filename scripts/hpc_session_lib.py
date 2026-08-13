@@ -260,16 +260,6 @@ class RealSshBackend:
         )
         self._kernel = hpc_ssh_kernel.SshControlKernel(kernel_cfg)
 
-    def _run(
-        self, args: Sequence[str], *, check: bool = True, capture: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            list(args),
-            check=check,
-            capture_output=capture,
-            text=True,
-        )
-
     def control_check(self, spec: str) -> bool:
         return self._kernel.control_check(spec)
 
@@ -282,46 +272,23 @@ class RealSshBackend:
     def remove_stale_socket(self, hostname: str, spec: str) -> None:
         self._kernel.remove_stale_socket(hostname, spec)
 
-    def _get_dpapi_password(self) -> str:
-        ps = self._config.powershell_exe
-        if not Path(ps).exists():
-            raise RuntimeError("powershell.exe not found: {0}".format(ps))
-        proc = self._run(
-            [
-                ps,
-                "-NoProfile",
-                "-Command",
-                """
-$ErrorActionPreference = "Stop"
-$p = Join-Path $env:LOCALAPPDATA "AI_HPC\\hpc_password.dpapi"
-if (-not (Test-Path -LiteralPath $p)) { Write-Error "DPAPI password missing. Run hpc_wsl.ps1 -Action set-password on Windows."; exit 1 }
-$enc = (Get-Content -LiteralPath $p -Raw -Encoding ASCII).Trim()
-$sec = ConvertTo-SecureString $enc
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-try {
-  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-  [Console]::Out.Write($plain)
-} finally {
-  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-}
-""".strip(),
-            ],
-            capture=True,
-        )
-        password = (proc.stdout or "").replace("\r", "").strip()
-        if not password:
-            raise RuntimeError("empty DPAPI password")
-        return password
-
     def open_session(
         self, role: Role, spec: str, hostname: str, token: str, label: str
     ) -> None:
         del role  # role-specific fields already passed as spec/hostname/token/label
-        password = self._get_dpapi_password()
+        import hpc_credentials_lib
+
+        credentials = hpc_credentials_lib.load_credentials_module(
+            config_path=self._config.config_path,
+            seed_file=self._config.totp_seed_file,
+            powershell_exe=self._config.powershell_exe,
+        )
+        if not credentials.password_is_configured():
+            raise RuntimeError(
+                "portal password not configured; run hpc_wsl.ps1 -Action set-password on Windows"
+            )
         env = os.environ.copy()
-        env["HPC_SSH_PASSWORD"] = password
         env["HPC_CONTROL_DIR"] = self._config.control_dir
-        env["HPC_TOTP_SEED_FILE"] = self._config.totp_seed_file
         env["HPC_OTP_TIMING_PATH"] = self._config.otp_timing_path
         if self._config.config_path is None:
             raise RuntimeError("session config_path is required for interactive open")
@@ -342,7 +309,6 @@ try {
             env=env,
             check=False,
         )
-        password = ""
         if proc.returncode != 0:
             raise RuntimeError(
                 "interactive SSH setup failed for {0} (exit {1})".format(

@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
 """Open an SSH ControlMaster, auto-answering password and optional TOTP prompts.
 
-The password is received through HPC_SSH_PASSWORD and removed from the process
-environment before ssh is started. Password prompts may repeat after a failed
-OTP; the helper auto-fills up to a small limit.
-
-OTP behavior (D5):
-- If HPC_TOTP_SEED_FILE (or default ~/.local/share/AI_HPC/totp_seed) exists,
-  generate TOTP automatically (wait for next 30s window when <3s remain).
-- Else if HPC_SSH_OTP is set, submit that code once.
-- Else fall back to interactive stdin (TTY required).
+Portal password and TOTP codes are retrieved from the credentials module when
+ssh shows keyboard-interactive prompts. When no TOTP seed is configured, OTP
+falls back to interactive stdin (TTY required).
 """
 
 from __future__ import annotations
@@ -29,6 +23,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import hpc_credentials_lib  # noqa: E402
 import hpc_ssh_kernel  # noqa: E402
 
 PASSWORD_PROMPT = re.compile(rb"password[^\r\n:]*:\s*$", re.IGNORECASE)
@@ -38,7 +33,6 @@ MAX_PASSWORD_RETRIES = 3
 MAX_OTP_AUTO_RETRIES = 3
 SELECT_TIMEOUT_SEC = 0.05
 WAIT_HEARTBEAT_SEC = 1.0
-DEFAULT_SEED_PATH = Path.home() / ".local" / "share" / "AI_HPC" / "totp_seed"
 
 
 def append_timing_event(event: str, **fields: object) -> None:
@@ -82,44 +76,6 @@ def load_kernel_from_args(args: argparse.Namespace) -> hpc_ssh_kernel.SshControl
     )
 
 
-def _load_totp_module():
-    scripts_dir = Path(__file__).resolve().parent
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-    try:
-        import hpc_totp  # type: ignore
-
-        return hpc_totp
-    except ImportError:
-        return None
-
-
-def read_totp_secret() -> str | None:
-    hpc_totp = _load_totp_module()
-    if hpc_totp is None:
-        return None
-    seed_file = os.environ.get("HPC_TOTP_SEED_FILE", "").strip()
-    path = Path(seed_file) if seed_file else DEFAULT_SEED_PATH
-    return hpc_totp.read_seed_file(path)
-
-
-def generate_auto_otp(secret: str | None, static_otp: str | None) -> str | None:
-    """Return an OTP code to auto-submit, or None for interactive input."""
-    if secret:
-        hpc_totp = _load_totp_module()
-        if hpc_totp is None:
-            raise SystemExit("hpc_totp.py missing but TOTP seed is configured")
-        code, waited = hpc_totp.generate_totp_with_boundary_wait(secret)
-        if waited > 0:
-            write_status(
-                f"\r\n[HPC] TOTP window boundary: waited {waited:.2f}s\r\n".encode()
-            )
-        return code
-    if static_otp:
-        return static_otp.strip()
-    return None
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
@@ -137,16 +93,12 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    credentials = hpc_credentials_lib.load_credentials_module(config_path=args.config)
     kernel = load_kernel_from_args(args)
-    password = os.environ.pop("HPC_SSH_PASSWORD", None)
-    if not password:
-        raise SystemExit("HPC_SSH_PASSWORD was not provided")
     if args.max_password_retries < 1:
         raise SystemExit("max-password-retries must be at least 1")
 
-    totp_secret = read_totp_secret()
-    static_otp = os.environ.pop("HPC_SSH_OTP", None)
-    auto_otp_enabled = bool(totp_secret or static_otp)
+    auto_otp_enabled = credentials.totp_auto_fill_available()
     if auto_otp_enabled:
         write_status(b"[HPC] TOTP auto-fill enabled\r\n")
     elif not sys.stdin.isatty():
@@ -212,7 +164,15 @@ def main() -> int:
                         )
                 if PASSWORD_PROMPT.search(prompt_buffer):
                     if password_attempts < args.max_password_retries:
+                        try:
+                            password = credentials.retrieve_portal_password()
+                        except (
+                            hpc_credentials_lib.PasswordMissingError,
+                            hpc_credentials_lib.PasswordEmptyError,
+                        ) as exc:
+                            raise SystemExit(str(exc)) from exc
                         os.write(master_fd, password.encode("utf-8") + b"\r")
+                        password = ""
                         password_attempts += 1
                         prompt_buffer = b""
                         verification_seen = False
@@ -230,10 +190,17 @@ def main() -> int:
                     and not otp_pending
                 ):
                     time.sleep(0.15)
-                    code = generate_auto_otp(totp_secret, static_otp)
-                    if not code:
-                        raise SystemExit("TOTP auto-fill enabled but no code available")
-                    # Same line ending as manual TTY Enter (\r) on the PTY.
+                    try:
+                        code, waited = credentials.generate_totp_code()
+                    except (
+                        hpc_credentials_lib.TotpSeedMissingError,
+                        hpc_credentials_lib.TotpSeedInvalidError,
+                    ) as exc:
+                        raise SystemExit(str(exc)) from exc
+                    if waited > 0:
+                        write_status(
+                            f"\r\n[HPC] TOTP window boundary: waited {waited:.2f}s\r\n".encode()
+                        )
                     os.write(master_fd, code.encode("utf-8") + b"\r")
                     otp_auto_count += 1
                     otp_pending = True
@@ -268,7 +235,6 @@ def main() -> int:
         if use_terminal_mode and original_terminal is not None:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, original_terminal)
         os.close(master_fd)
-        password = ""
 
     _, status = os.waitpid(child_pid, 0)
     exit_code = os.waitstatus_to_exitcode(status)

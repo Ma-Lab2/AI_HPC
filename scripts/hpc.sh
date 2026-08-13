@@ -163,6 +163,10 @@ network_path_lib() {
   python3 "${SCRIPT_DIR}/hpc_network_path_lib.py" "$@" --config "$CONFIG_PATH"
 }
 
+credentials_lib() {
+  HPC_TOTP_SEED_FILE="$TOTP_SEED_FILE" python3 "${SCRIPT_DIR}/hpc_credentials_lib.py" "$@"
+}
+
 probe_network_ok() {
   network_path_lib probe
 }
@@ -311,21 +315,8 @@ action_doctor() {
   echo "Session status:"
   action_session_status
   echo ""
-  if [[ -f "$TOTP_SEED_FILE" ]]; then
-    if python3 "${SCRIPT_DIR}/hpc_totp.py" check --seed-file "$TOTP_SEED_FILE" >/dev/null; then
-      echo "TOTP seed: ok ($TOTP_SEED_FILE)"
-    else
-      echo "TOTP seed: INVALID ($TOTP_SEED_FILE)"
-    fi
-  else
-    echo "TOTP seed: missing ($TOTP_SEED_FILE) — OTP will be interactive"
-  fi
-  if "$POWERSHELL_EXE" -NoProfile -Command 'Test-Path (Join-Path $env:LOCALAPPDATA "AI_HPC\hpc_password.dpapi")' 2>/dev/null | tr -d '\r' | grep -qi True; then
-    echo "DPAPI password: configured"
-  else
-    echo "DPAPI password: MISSING"
-  fi
-  # Fail doctor if core probes fail
+  credentials_lib doctor
+  echo ""
   if ! session_lib is-healthy --role Data || ! session_lib is-healthy --role Login; then
     log_dim "doctor: sessions not ready (run ensure-session)"
   fi

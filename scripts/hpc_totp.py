@@ -149,17 +149,25 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.cmd == "store":
-        path = write_seed_file(args.secret, args.seed_file)
+        import hpc_credentials_lib
+
+        module = hpc_credentials_lib.load_credentials_module(seed_file=args.seed_file)
+        path = module.store_totp_seed(args.secret, seed_file=args.seed_file)
         print(path)
         return 0
     if args.cmd == "check":
-        secret = read_seed_file(args.seed_file)
-        if not secret:
-            print("missing", file=sys.stderr)
+        import hpc_credentials_lib
+
+        module = hpc_credentials_lib.load_credentials_module(seed_file=args.seed_file)
+        status = module.totp_seed_status()
+        if status == hpc_credentials_lib.TotpSeedStatus.VALID:
+            print("ok")
+            return 0
+        if status == hpc_credentials_lib.TotpSeedStatus.INVALID:
+            print("invalid", file=sys.stderr)
             return 1
-        decode_base32(secret)
-        print("ok")
-        return 0
+        print("missing", file=sys.stderr)
+        return 1
 
     secret = args.secret.strip() if args.secret else ""
     if not secret:
