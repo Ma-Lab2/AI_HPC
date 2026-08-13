@@ -107,7 +107,6 @@ json_get() {
 USER_NAME="$(json_get user)"
 LOGIN_HOST="$(json_get login_host)"
 DATA_HOST="$(json_get data_host)"
-CONTROL_PERSIST="$(json_get control_persist 24h)"
 QUOTA_TOOL="$(json_get quota_tool)"
 CLUSTER_LABEL="$(json_get cluster_label "$CLUSTER")"
 LOGIN_IP="$(python3 - "$CONFIG_PATH" <<'PY'
@@ -132,16 +131,7 @@ BANNER_TIMEOUT="$(json_get hpc_banner_timeout_sec 4)"
 LOGIN_SPEC="${USER_NAME}@${LOGIN_HOST}"
 DATA_SPEC="${USER_NAME}@${DATA_HOST}"
 
-SSH_OPTS=(
-  -o PreferredAuthentications=keyboard-interactive,password
-  -o PubkeyAuthentication=no
-  -o ControlMaster=auto
-  -o "ControlPersist=${CONTROL_PERSIST}"
-  -o "ControlPath=${CONTROL_DIR}/%r@%h:%p"
-  -o ServerAliveInterval=60
-  -o ServerAliveCountMax=3
-  -o TCPKeepAlive=yes
-)
+mapfile -t SSH_OPTS < <(python3 "${SCRIPT_DIR}/hpc_ssh_kernel.py" options --config "$CONFIG_PATH" --control-dir "$CONTROL_DIR")
 
 mkdir -p "$CONTROL_DIR" "$STATE_DIR"
 chmod 700 "$STATE_DIR" 2>/dev/null || true

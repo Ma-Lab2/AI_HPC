@@ -12,6 +12,7 @@
 ```text
 hpc.sh (WSL)
   ├── banner 探活（失败才 powershell → hpc_route_lib.ps1 修 /32）
+  ├── hpc_ssh_kernel.py（控制面选项 / check / probe / exit）
   ├── hpc_session_lib.py（就绪 / ensure / status / close 唯一权威）
   └── 重建：hpc_ssh_interactive.py（密码 DPAPI + TOTP 自动/手输）
 ```
@@ -23,6 +24,7 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | --- | --- |
 | `scripts/hpc.sh` | WSL 入口 |
 | `scripts/hpc_totp.py` | TOTP 种子 / 生码 |
+| `scripts/hpc_ssh_kernel.py` | SSH 控制面：选项向量、check/probe/exit |
 | `scripts/hpc_session_lib.py` | 会话就绪 / ensure / status / close |
 | `scripts/hpc_ssh_interactive.py` | PTY：密码 + OTP（会话库内部调用） |
 | `scripts/hpc_route_lib.ps1` | Windows 侧 banner / 修路由（偶发） |
@@ -38,7 +40,7 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 | 层级 | 通过条件 |
 | --- | --- |
 | 网络路径 | data / login 都能读到 SSH banner（**不以 TCP:22 通为准**） |
-| SSH 会话 | ControlMaster 存活 **且** remote probe（`echo` + `hostname` token）通过 |
+| SSH 会话 | ControlMaster 存活 **且** remote probe（`echo` + `hostname` token）通过；probe 通过 = ssh 退出 0 **且 stdout**（不含 stderr）同时含 marker 与 hostname token |
 
 部分 VPN（如 Anycast）会出现 TCP:22 通、banner/kex 被 reset → 用校园网关 `/32` 绕开。
 

@@ -16,9 +16,10 @@ from typing import Callable, Literal, Mapping, Protocol, Sequence
 SCRIPTS_DIR = Path(__file__).resolve().parent
 
 import hpc_config_lib  # noqa: E402
+import hpc_ssh_kernel  # noqa: E402
 
 Role = Literal["Data", "Login"]
-PROBE_MARKER = "__hpc_probe_ok__"
+PROBE_MARKER = hpc_ssh_kernel.PROBE_MARKER
 LogFn = Callable[[str], None]
 
 
@@ -46,6 +47,8 @@ class SessionConfig:
     control_persist: str
     control_path: str
     control_dir: str
+    tcp_port: int
+    config_path: Path | None
     state_dir: str
     totp_seed_file: str
     otp_timing_path: str
@@ -99,6 +102,7 @@ def session_config_from_mapping(
     cfg: Mapping[str, object],
     *,
     control_dir: str | None = None,
+    config_path: Path | None = None,
     state_dir: str | None = None,
     totp_seed_file: str | None = None,
     otp_timing_path: str | None = None,
@@ -126,6 +130,8 @@ def session_config_from_mapping(
         control_persist=str(cfg.get("control_persist") or "24h"),
         control_path=str(Path(resolved_control) / "%r@%h:%p"),
         control_dir=resolved_control,
+        tcp_port=int(cfg.get("hpc_tcp_port") or 22),
+        config_path=config_path,
         state_dir=resolved_state,
         totp_seed_file=totp_seed_file
         or os.environ.get("HPC_TOTP_SEED_FILE", str(Path(resolved_state) / "totp_seed")),
@@ -241,28 +247,18 @@ class SessionModule:
 
 
 class RealSshBackend:
-    """Production SSH backend using OpenSSH and hpc_ssh_interactive.py."""
+    """Production SSH backend delegating control-plane calls to the SSH kernel."""
 
     def __init__(self, config: SessionConfig) -> None:
         self._config = config
-        self._ssh_opts = [
-            "-o",
-            "PreferredAuthentications=keyboard-interactive,password",
-            "-o",
-            "PubkeyAuthentication=no",
-            "-o",
-            "ControlMaster=auto",
-            "-o",
-            "ControlPersist={0}".format(config.control_persist),
-            "-o",
-            "ControlPath={0}".format(config.control_path),
-            "-o",
-            "ServerAliveInterval=60",
-            "-o",
-            "ServerAliveCountMax=3",
-            "-o",
-            "TCPKeepAlive=yes",
-        ]
+        kernel_cfg = hpc_ssh_kernel.KernelConfig(
+            user=config.user,
+            control_persist=config.control_persist,
+            control_path=config.control_path,
+            control_dir=config.control_dir,
+            tcp_port=config.tcp_port,
+        )
+        self._kernel = hpc_ssh_kernel.SshControlKernel(kernel_cfg)
 
     def _run(
         self, args: Sequence[str], *, check: bool = True, capture: bool = False
@@ -275,40 +271,16 @@ class RealSshBackend:
         )
 
     def control_check(self, spec: str) -> bool:
-        proc = self._run(
-            ["ssh", *self._ssh_opts, "-O", "check", spec],
-            check=False,
-            capture=True,
-        )
-        return proc.returncode == 0
+        return self._kernel.control_check(spec)
 
     def remote_probe(self, spec: str, token: str) -> bool:
-        proc = self._run(
-            [
-                "timeout",
-                "5",
-                "ssh",
-                *self._ssh_opts,
-                spec,
-                "echo {0}; hostname".format(PROBE_MARKER),
-            ],
-            check=False,
-            capture=True,
-        )
-        if proc.returncode != 0:
-            return False
-        out = proc.stdout or ""
-        return PROBE_MARKER in out and token in out
+        return self._kernel.remote_probe(spec, token)
 
     def exit_master(self, spec: str) -> None:
-        self._run(["ssh", *self._ssh_opts, "-O", "exit", spec], check=False)
+        self._kernel.exit_master(spec)
 
     def remove_stale_socket(self, hostname: str, spec: str) -> None:
-        sock = Path(self._config.control_dir) / "{0}@{1}:22".format(
-            self._config.user, hostname
-        )
-        if sock.is_socket() and not self.control_check(spec):
-            sock.unlink(missing_ok=True)
+        self._kernel.remove_stale_socket(hostname, spec)
 
     def _get_dpapi_password(self) -> str:
         ps = self._config.powershell_exe
@@ -348,23 +320,22 @@ try {
         password = self._get_dpapi_password()
         env = os.environ.copy()
         env["HPC_SSH_PASSWORD"] = password
+        env["HPC_CONTROL_DIR"] = self._config.control_dir
         env["HPC_TOTP_SEED_FILE"] = self._config.totp_seed_file
         env["HPC_OTP_TIMING_PATH"] = self._config.otp_timing_path
+        if self._config.config_path is None:
+            raise RuntimeError("session config_path is required for interactive open")
         helper = self._config.scripts_dir / "hpc_ssh_interactive.py"
         proc = subprocess.run(
             [
                 sys.executable,
                 str(helper),
+                "--config",
+                str(self._config.config_path),
                 "--spec",
                 spec,
-                "--control-path",
-                self._config.control_path,
-                "--persist",
-                self._config.control_persist,
                 "--host-label",
                 hostname,
-                "--probe-marker",
-                PROBE_MARKER,
                 "--probe-host-token",
                 token,
             ],
@@ -381,8 +352,9 @@ try {
 
 
 def load_session_module(config_path: str | Path) -> SessionModule:
-    cfg = hpc_config_lib.load_config(config_path)
-    session_cfg = session_config_from_mapping(cfg)
+    resolved = Path(config_path).resolve()
+    cfg = hpc_config_lib.load_config(resolved)
+    session_cfg = session_config_from_mapping(cfg, config_path=resolved)
     Path(session_cfg.control_dir).mkdir(parents=True, exist_ok=True)
     Path(session_cfg.state_dir).mkdir(parents=True, exist_ok=True)
     os.chmod(session_cfg.state_dir, 0o700)

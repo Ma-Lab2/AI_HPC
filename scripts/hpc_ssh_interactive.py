@@ -19,12 +19,17 @@ import os
 import pty
 import re
 import select
-import subprocess
 import sys
 import termios
 import time
 import tty
 from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import hpc_ssh_kernel  # noqa: E402
 
 PASSWORD_PROMPT = re.compile(rb"password[^\r\n:]*:\s*$", re.IGNORECASE)
 VERIFICATION_PROMPT = re.compile(rb"verification code", re.IGNORECASE)
@@ -71,57 +76,10 @@ def write_status(message: bytes) -> None:
     sys.stdout.flush()
 
 
-def ssh_base_options(control_path: str, persist: str) -> list[str]:
-    return [
-        "-o",
-        "PreferredAuthentications=keyboard-interactive,password",
-        "-o",
-        "PubkeyAuthentication=no",
-        "-o",
-        "ControlMaster=auto",
-        "-o",
-        f"ControlPersist={persist}",
-        "-o",
-        f"ControlPath={control_path}",
-        "-o",
-        "ServerAliveInterval=60",
-        "-o",
-        "ServerAliveCountMax=3",
-        "-o",
-        "TCPKeepAlive=yes",
-    ]
-
-
-def run_post_connect_probe(
-    spec: str,
-    control_path: str,
-    persist: str,
-    marker: str,
-    host_token: str,
-) -> int:
-    remote_cmd = f"echo {marker}; hostname"
-    command = [
-        "ssh",
-        *ssh_base_options(control_path, persist),
-        spec,
-        remote_cmd,
-    ]
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return 1
-    output = f"{result.stdout}\n{result.stderr}"
-    if result.returncode != 0:
-        return result.returncode
-    if marker not in output or host_token not in output:
-        return 1
-    return 0
+def load_kernel_from_args(args: argparse.Namespace) -> hpc_ssh_kernel.SshControlKernel:
+    return hpc_ssh_kernel.load_kernel(
+        args.config, control_dir=os.environ.get("HPC_CONTROL_DIR")
+    )
 
 
 def _load_totp_module():
@@ -164,11 +122,9 @@ def generate_auto_otp(secret: str | None, static_otp: str | None) -> str | None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--spec", required=True)
-    parser.add_argument("--control-path", required=True)
-    parser.add_argument("--persist", default="24h")
     parser.add_argument("--host-label", default="")
-    parser.add_argument("--probe-marker", default="")
     parser.add_argument("--probe-host-token", default="")
     parser.add_argument(
         "--max-password-retries",
@@ -181,6 +137,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    kernel = load_kernel_from_args(args)
     password = os.environ.pop("HPC_SSH_PASSWORD", None)
     if not password:
         raise SystemExit("HPC_SSH_PASSWORD was not provided")
@@ -198,7 +155,7 @@ def main() -> int:
             "Store a seed at ~/.local/share/AI_HPC/totp_seed (mode 600)."
         )
 
-    command = ["ssh", *ssh_base_options(args.control_path, args.persist), "-MNf", args.spec]
+    command = ["ssh", *kernel.option_vector, "-MNf", args.spec]
 
     child_pid, master_fd = pty.fork()
     if child_pid == 0:
@@ -321,26 +278,14 @@ def main() -> int:
     if exit_code != 0:
         return exit_code
 
-    if args.probe_marker and args.probe_host_token:
+    if args.probe_host_token:
         write_status(b"[HPC] Running connection check...\r\n")
-        probe_code = run_post_connect_probe(
-            args.spec,
-            args.control_path,
-            args.persist,
-            args.probe_marker,
-            args.probe_host_token,
-        )
-        if probe_code != 0:
+        probe_ok = kernel.remote_probe(args.spec, args.probe_host_token)
+        if not probe_ok:
             time.sleep(0.15)
-            probe_code = run_post_connect_probe(
-                args.spec,
-                args.control_path,
-                args.persist,
-                args.probe_marker,
-                args.probe_host_token,
-            )
-        if probe_code != 0:
-            return probe_code
+            probe_ok = kernel.remote_probe(args.spec, args.probe_host_token)
+        if not probe_ok:
+            return 1
 
         ready_ms = int(time.time() * 1000)
         host_ready_fields: dict[str, object] = {}

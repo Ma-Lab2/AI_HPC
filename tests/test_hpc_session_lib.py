@@ -63,6 +63,8 @@ def _module(backend: FakeSshBackend) -> hpc_session_lib.SessionModule:
         control_persist="24h",
         control_path="/tmp/cm/%r@%h:%p",
         control_dir="/tmp/cm",
+        tcp_port=22,
+        config_path=None,
         state_dir="/tmp/state",
         totp_seed_file="/tmp/state/totp_seed",
         otp_timing_path="/tmp/state/otp_timing.json",
