@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 Initialize-StabilityRun
 try {
     Wait-OperatorStep -Message "S2: Turn ON campus WLAN + Anycast VPN, then press Enter."
-    Invoke-HpcHarness -Action connect -Cluster $Cluster
+    Invoke-HpcHarness -Action ensure-session -Cluster $Cluster
     $healthy = Get-SessionHealthy -Cluster $Cluster
     $metrics = Get-LatestO2Metrics
     $report = @{
@@ -21,7 +21,6 @@ try {
         cluster          = $Cluster
         vpn_state        = "campus_wlan_anycast_on"
         session_healthy  = $healthy
-        otp_popup_count  = Get-OtpPopupCount
         recovery_seconds = 0
         o2_seconds       = $metrics.o2_seconds
         o2a_seconds      = $metrics.o2a_seconds

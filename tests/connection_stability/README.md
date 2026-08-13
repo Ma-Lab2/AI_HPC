@@ -6,9 +6,9 @@
 
 | 场景 | 条件 |
 |------|------|
-| S1 | 校园 WLAN、VPN 关 → connect 成功 |
-| S2 | 校园 WLAN + Anycast VPN → connect 成功 |
-| S5 | 已有 healthy 会话时 toggle VPN → 30s 内恢复，`otp_popup_count=0` |
+| S1 | 校园 WLAN、VPN 关 → ensure-session 成功 |
+| S2 | 校园 WLAN + Anycast VPN → ensure-session 成功 |
+| S5 | 已有 healthy 会话时 toggle VPN → 30s 内恢复 |
 | S6 | 三集群并行 + S5 同等条件 |
 
 OTP（S1/S2 若弹窗）：O2 ≤5s，反馈 O2a ≤0.5s（见 `%LOCALAPPDATA%\AI_HPC\otp_timing.json`）。

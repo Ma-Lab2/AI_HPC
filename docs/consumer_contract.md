@@ -80,7 +80,7 @@ default_cluster = "wm2"
 
 | Action | 用途 |
 |--------|------|
-| `ensure-session` / `connect` | 探活 + 修路 + 建会话（WSL：TOTP 自动） |
+| `ensure-session` | 探活 + 修路 + 建会话（WSL：TOTP 自动） |
 | `session-status` | data/login：healthy / stale / missing |
 | `probe-network` / `repair-routes` / `repair-routes-elevated` | 网络 |
 | `doctor` | 综合诊断 |

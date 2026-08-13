@@ -49,8 +49,7 @@ powershell.exe -NoProfile -File "$AI_HPC_WIN_ROOT/scripts/hpc_wsl.ps1" \
 ```powershell
 cd $env:AI_HPC_WIN_ROOT   # 例如 D:\path\to\AI_HPC
 .\scripts\hpc_wsl.ps1 -Action set-password
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action doctor
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action connect
+.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action ensure-session   # 委托 WSL hpc.sh
 ```
 
 ## 传输原语
@@ -90,7 +89,7 @@ cd $env:AI_HPC_WIN_ROOT   # 例如 D:\path\to\AI_HPC
 
 | Action | 说明 |
 | --- | --- |
-| `ensure-session` / `connect` | 探活 + 必要时修路由 + 建 ControlMaster（TOTP 自动） |
+| `ensure-session` | 探活 + 必要时修路由 + 建 ControlMaster（TOTP 自动） |
 | `session-status` | data/login：healthy / stale / missing |
 | `repair-routes` / `repair-routes-elevated` | 调 Windows 修 `/32`（后者 UAC，可持久化） |
 | `doctor` | WSL / DNS / banner / 会话 / TOTP / DPAPI |
@@ -106,7 +105,7 @@ configs/           hpc_ai_config.*.example.json（模板）；本地 *.json 见 
 docs/              connection / consumer_contract / config / quota / 稳定性交接
 docs/archive/      本仓归档指针（完整 WSL 方案在 pipeline/docs/archive）
 schemas/           hpc_transfer.v1 · hpc_ai_config.v1
-scripts/           hpc.sh（WSL）、hpc_wsl.ps1（Windows）、会话/路由/TOTP；配额见 hpc_quota_lib.py；传输规划见 hpc_transfer_lib.py
+scripts/           hpc.sh（WSL）、hpc_wsl.ps1（Windows）、hpc_session_lib.py、路由/TOTP；配额见 hpc_quota_lib.py；传输规划见 hpc_transfer_lib.py
 scripts/systemd/   user timer 源文件
 ```
 

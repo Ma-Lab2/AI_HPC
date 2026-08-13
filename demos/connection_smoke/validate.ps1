@@ -3,7 +3,7 @@
 .SYNOPSIS
   Pure connection smoke test (no Slurm).
 
-  connect -> upload probe file -> run echo -> download -> verify
+  ensure-session -> upload probe file -> run echo -> download -> verify
 #>
 [CmdletBinding()]
 param(
@@ -71,7 +71,7 @@ Set-Content -LiteralPath $LocalProbe -Value $token -Encoding UTF8 -NoNewline
 
 Write-Host "=== connection_smoke ($Cluster) ===" -ForegroundColor Green
 
-Invoke-Harness -HarnessAction connect
+Invoke-Harness -HarnessAction ensure-session
 Invoke-Harness -HarnessAction session-status
 
 Invoke-Harness -HarnessAction upload -Extra @{

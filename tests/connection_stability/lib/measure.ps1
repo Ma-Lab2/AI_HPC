@@ -3,39 +3,17 @@ Set-StrictMode -Version 2.0
 
 $script:MeasureRepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 $script:MeasureHarness = Join-Path $script:MeasureRepoRoot "scripts\hpc_wsl.ps1"
-$script:MeasureSessionLib = Join-Path $script:MeasureRepoRoot "scripts\hpc_session_lib.ps1"
 $script:MeasureResultsDir = Join-Path $script:MeasureRepoRoot "tests\connection_stability\results"
-$script:MeasureStateDir = Join-Path $env:LOCALAPPDATA "AI_HPC"
-$script:MeasureStabilityPath = Join-Path $script:MeasureStateDir "stability_run.json"
-
-. $script:MeasureSessionLib
+$script:MeasureWslTimingPath = "~/.local/share/AI_HPC/otp_timing.json"
 
 function Initialize-StabilityRun {
-    if (-not (Test-Path -LiteralPath $script:MeasureStateDir)) {
-        New-Item -ItemType Directory -Path $script:MeasureStateDir -Force | Out-Null
-    }
     if (-not (Test-Path -LiteralPath $script:MeasureResultsDir)) {
         New-Item -ItemType Directory -Path $script:MeasureResultsDir -Force | Out-Null
     }
-    Clear-HpcOtpTimingEvents
-    $env:HPC_STABILITY_RUN = "1"
-    @{ otp_popup_count = 0 } | ConvertTo-Json | Set-Content -LiteralPath $script:MeasureStabilityPath -Encoding UTF8
+    wsl.exe -- bash -lc ("rm -f " + $script:MeasureWslTimingPath) | Out-Null
 }
 
 function Complete-StabilityRun {
-    Remove-Item Env:HPC_STABILITY_RUN -ErrorAction SilentlyContinue
-}
-
-function Get-OtpPopupCount {
-    if (-not (Test-Path -LiteralPath $script:MeasureStabilityPath)) {
-        return 0
-    }
-    try {
-        return [int]((Get-Content -LiteralPath $script:MeasureStabilityPath -Raw -Encoding UTF8 | ConvertFrom-Json).otp_popup_count)
-    }
-    catch {
-        return 0
-    }
 }
 
 function Invoke-HpcHarness {
@@ -81,8 +59,28 @@ function Wait-SessionHealthy {
     return -1
 }
 
+function Read-WslOtpTimingEvents {
+    $raw = wsl.exe -- bash -lc ("cat " + $script:MeasureWslTimingPath + " 2>/dev/null || true") 2>$null
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        return @()
+    }
+    try {
+        $parsed = $raw | ConvertFrom-Json
+        if ($parsed -is [System.Array]) {
+            return @($parsed)
+        }
+        if ($parsed.events) {
+            return @($parsed.events)
+        }
+        return @($parsed)
+    }
+    catch {
+        return @()
+    }
+}
+
 function Get-LatestO2Metrics {
-    $events = @(Read-HpcOtpTimingEvents)
+    $events = @(Read-WslOtpTimingEvents)
     $submitted = @($events | Where-Object { $_.event -eq "otp_submitted" })
     $feedback = @($events | Where-Object { $_.event -eq "otp_feedback" })
     $ready = @($events | Where-Object { $_.event -eq "host_ready" })

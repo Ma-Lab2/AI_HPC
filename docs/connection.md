@@ -12,10 +12,8 @@
 ```text
 hpc.sh (WSL)
   ├── banner 探活（失败才 powershell → hpc_route_lib.ps1 修 /32）
-  ├── ssh ControlMaster（~/.ssh/pku_hpc_cm/，ControlPersist=24h）
-  └── 重建：hpc_ssh_interactive.py
-        ├── 密码：powershell 解密 DPAPI → HPC_SSH_PASSWORD
-        └── OTP：~/.local/share/AI_HPC/totp_seed → TOTP 自动填（无种子则手输）
+  ├── hpc_session_lib.py（就绪 / ensure / status / close 唯一权威）
+  └── 重建：hpc_ssh_interactive.py（密码 DPAPI + TOTP 自动/手输）
 ```
 
 VPN 留在 Windows；NAT 下 Windows `/32` 主机路由对 WSL 出站同等生效。  
@@ -25,9 +23,10 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | --- | --- |
 | `scripts/hpc.sh` | WSL 入口 |
 | `scripts/hpc_totp.py` | TOTP 种子 / 生码 |
-| `scripts/hpc_ssh_interactive.py` | PTY：密码 + OTP |
+| `scripts/hpc_session_lib.py` | 会话就绪 / ensure / status / close |
+| `scripts/hpc_ssh_interactive.py` | PTY：密码 + OTP（会话库内部调用） |
 | `scripts/hpc_route_lib.ps1` | Windows 侧 banner / 修路由（偶发） |
-| `scripts/hpc_wsl.ps1` | Windows 编排；`set-password` 等 |
+| `scripts/hpc_wsl.ps1` | Windows：DPAPI 密码、提权修路；会话 action 委托 WSL |
 
 门户密码：`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`  
 TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
@@ -63,7 +62,7 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 ## 建会话（WSL）
 
 ```bash
-./scripts/hpc.sh --cluster wm2 --action ensure-session   # 或 connect
+./scripts/hpc.sh --cluster wm2 --action ensure-session
 ./scripts/hpc.sh --cluster wm2 --action session-status
 ```
 
@@ -99,4 +98,4 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 ./scripts/hpc.sh --cluster wm2 --action run --host-role Data --remote-command hostname
 ```
 
-Windows 期 OTP 弹窗流程与 `hpc_wsl.ps1` 矩阵见 [`plan_connection_stability.md`](plan_connection_stability.md) 归档；WSL 迁移全文见 pipeline `docs/archive/plan_ai_hpc_wsl_migration_20260807_archive.md`。
+Windows 残留入口仅保留 DPAPI 密码与提权修路；会话相关 action 均委托 WSL `hpc.sh`。稳定性矩阵见 [`plan_connection_stability.md`](plan_connection_stability.md)。

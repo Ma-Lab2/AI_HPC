@@ -46,6 +46,16 @@ $ErrorActionPreference = "Stop"
 $CredentialDirectory = Join-Path $env:LOCALAPPDATA "AI_HPC"
 $CredentialPath = Join-Path $CredentialDirectory "hpc_password.dpapi"
 $PasswordOnlyActions = @("set-password", "password-status", "clear-password")
+$DeprecatedSessionActions = @{
+    "connect"           = "ensure-session"
+    "open-session"      = $null
+    "open-session-popup" = $null
+    "open-session-host" = $null
+    "probe-session"     = $null
+}
+$WslOnlyActions = @("quota", "quota-json", "transfer-apply")
+
+$RepoRoot = Split-Path -Parent $PSScriptRoot
 
 function Get-ConfigProperty {
     param(
@@ -67,15 +77,6 @@ function Quote-Bash {
     return $sq + $Value.Replace($sq, $replacement) + $sq
 }
 
-function Invoke-WslBash {
-    param([Parameter(Mandatory = $true)][string]$Command)
-    Write-Host ("+ wsl bash -lc {0}" -f $Command) -ForegroundColor DarkGray
-    wsl.exe -- bash -lc $Command
-    if ($LASTEXITCODE -ne 0) {
-        throw "wsl command failed with exit code $LASTEXITCODE"
-    }
-}
-
 function Convert-ToWslPath {
     param([Parameter(Mandatory = $true)][string]$WindowsPath)
     $fullPath = [IO.Path]::GetFullPath($WindowsPath)
@@ -95,50 +96,61 @@ function Resolve-LocalPathWsl {
     return Convert-ToWslPath $Path
 }
 
-function Get-HostSpec {
-    param([Parameter(Mandatory = $true)][string]$Role)
-    if ($Role -eq "Data") {
-        return $DataSpec
+function Resolve-WslRepoRoot {
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_HPC_ROOT)) {
+        return $env:AI_HPC_ROOT
     }
-    if ($Role -eq "Login") {
-        return $LoginSpec
+    $wslPath = wsl.exe -- wslpath -u $RepoRoot 2>$null
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($wslPath)) {
+        return $wslPath.Trim()
     }
-    throw "Unknown host role: $Role"
+    throw "Set AI_HPC_ROOT to the WSL path of this repo, or run from a WSL-accessible Windows checkout."
 }
 
-function Invoke-HpcSshCapture {
+function Invoke-WslHpcSh {
     param(
-        [Parameter(Mandatory = $true)][string]$Spec,
-        [Parameter(Mandatory = $true)][string]$RemoteCommand,
-        [switch]$SkipPreflight
+        [Parameter(Mandatory = $true)][string]$WslAction,
+        [Parameter(Mandatory = $true)][string]$WslCluster,
+        [hashtable]$ExtraArgs = @{}
     )
-    $command = "mkdir -p ~/.ssh/pku_hpc_cm && ssh $SshControlOptions $(Quote-Bash $Spec) $(Quote-Bash $RemoteCommand)"
-    if ($SkipPreflight) {
-        Write-Host ("+ wsl bash -lc {0}" -f $command) -ForegroundColor DarkGray
-        $output = wsl.exe -- bash -lc $command 2>&1 | Out-String
-        if ($LASTEXITCODE -ne 0) {
-            throw "wsl command failed with exit code $LASTEXITCODE`n$output"
+    $root = Resolve-WslRepoRoot
+    $parts = @(
+        "cd", (Quote-Bash $root), "&&",
+        "./scripts/hpc.sh",
+        "--cluster", (Quote-Bash $WslCluster),
+        "--action", (Quote-Bash $WslAction)
+    )
+    foreach ($key in ($ExtraArgs.Keys | Sort-Object)) {
+        $value = [string]$ExtraArgs[$key]
+        if ([string]::IsNullOrWhiteSpace($value)) {
+            continue
         }
-        return $output
+        $flag = "--{0}" -f ($key -replace '_', '-')
+        $parts += $flag
+        $parts += (Quote-Bash $value)
     }
-
-    return Invoke-HpcTransportWithRetry -Spec $Spec -Transport {
-        Write-Host ("+ wsl bash -lc {0}" -f $command) -ForegroundColor DarkGray
-        $output = wsl.exe -- bash -lc $command 2>&1 | Out-String
-        if ($LASTEXITCODE -ne 0) {
-            throw "wsl command failed with exit code $LASTEXITCODE`n$output"
-        }
-        return $output
+    $command = ($parts -join " ")
+    Write-Host ("+ wsl bash -lc {0}" -f $command) -ForegroundColor DarkGray
+    wsl.exe -- bash -lc $command
+    if ($LASTEXITCODE -ne 0) {
+        throw "hpc.sh --action $WslAction failed with exit code $LASTEXITCODE"
     }
 }
 
-$RepoRoot = Split-Path -Parent $PSScriptRoot
+function Throw-DeprecatedAction {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $replacement = $DeprecatedSessionActions[$Name]
+    if ($replacement) {
+        throw ("Action '{0}' is deprecated. Use: .\scripts\hpc_wsl.ps1 -Cluster <cluster> -Action {1}" -f $Name, $replacement)
+    }
+    throw ("Action '{0}' is removed. Use WSL: ./scripts/hpc.sh --cluster <cluster> --action ensure-session" -f $Name)
+}
 
 if ($PasswordOnlyActions -notcontains $Action) {
+    if ([string]::IsNullOrWhiteSpace($Cluster)) {
+        throw "Action '$Action' requires -Cluster wm1|wmsk1|wm2."
+    }
     if ([string]::IsNullOrWhiteSpace($Config)) {
-        if ([string]::IsNullOrWhiteSpace($Cluster)) {
-            throw "Action '$Action' requires -Cluster wm1|wmsk1|wm2."
-        }
         $Config = Join-Path $RepoRoot ("configs\hpc_ai_config.{0}.json" -f $Cluster)
     }
     if (-not (Test-Path -LiteralPath $Config)) {
@@ -147,232 +159,11 @@ if ($PasswordOnlyActions -notcontains $Action) {
     }
 
     $Cfg = Get-Content -LiteralPath $Config -Encoding UTF8 | ConvertFrom-Json
-    $ClusterName = [string](Get-ConfigProperty $Cfg "cluster" "")
-    $ControlPersist = [string](Get-ConfigProperty $Cfg "control_persist" "24h")
-    $User = [string](Get-ConfigProperty $Cfg "user")
-    $LoginHost = [string](Get-ConfigProperty $Cfg "login_host")
-    $DataHost = [string](Get-ConfigProperty $Cfg "data_host")
+    $ClusterName = [string](Get-ConfigProperty $Cfg "cluster" $Cluster)
 
-    foreach ($required in @($User, $LoginHost, $DataHost)) {
-        if ([string]::IsNullOrWhiteSpace($required)) {
-            throw "Config is incomplete. Check $Config"
-        }
-    }
-
-    if ($ControlPersist -notmatch "^[1-9][0-9]*[smhdw]$") {
-        throw "Invalid control_persist '$ControlPersist'. Use an OpenSSH duration such as 24h."
-    }
-
-    $LoginSpec = "$User@$LoginHost"
-    $DataSpec = "$User@$DataHost"
-
-    $SessionLib = Join-Path $PSScriptRoot "hpc_session_lib.ps1"
     $RouteLib = Join-Path $PSScriptRoot "hpc_route_lib.ps1"
-    . $SessionLib
     . $RouteLib
-    Initialize-HpcSessionLib -ConfigPath $Config -ScriptsRoot $PSScriptRoot
     Initialize-HpcRouteLib -ConfigPath $Config
-    $SshControlOptions = Get-HpcSshControlOptionsString
-}
-
-function Get-HostRoleFromSpec {
-    param([Parameter(Mandatory = $true)][string]$Spec)
-    if ($Spec -eq $DataSpec) {
-        return "Data"
-    }
-    if ($Spec -eq $LoginSpec) {
-        return "Login"
-    }
-    throw "Unknown SSH spec: $Spec"
-}
-
-function Test-HpcSessionReady {
-    return (Test-HpcHostSessionReady -HostRole Data) -and (Test-HpcHostSessionReady -HostRole Login)
-}
-
-function Ensure-HpcHostSessionReady {
-    param(
-        [Parameter(Mandatory = $true)][string]$Spec,
-        [switch]$ForceNetworkRepair
-    )
-
-    Sync-HpcPathCacheVpnFingerprint
-
-  if (-not $ForceNetworkRepair -and (Test-HpcSessionPathCacheValid)) {
-        if ((Test-HpcHostControlMaster -HostRole Data) -and (Test-HpcHostControlMaster -HostRole Login)) {
-            return
-        }
-        Reset-HpcPathCaches
-    }
-
-    if (-not $ForceNetworkRepair) {
-        $dataReady = Test-HpcHostSessionReady -HostRole Data
-        $loginReady = Test-HpcHostSessionReady -HostRole Login
-        if ($dataReady -and $loginReady) {
-            Set-HpcSessionPathCacheValid
-            Set-HpcNetworkPathCacheValid
-            return
-        }
-    }
-    else {
-        Reset-HpcPathCaches
-    }
-
-    if (-not (Ensure-HpcNetworkPath -Quiet -AllowElevation -ConfigPath $Config)) {
-        throw "HPC network path is unreachable. Run: .\scripts\hpc_wsl.ps1 -Cluster $ClusterName -Action connect"
-    }
-
-    $hostRole = Get-HostRoleFromSpec -Spec $Spec
-    if (Test-HpcHostSessionReady -HostRole $hostRole) {
-        if ((Test-HpcHostSessionReady -HostRole Data) -and (Test-HpcHostSessionReady -HostRole Login)) {
-            Set-HpcSessionPathCacheValid
-            Set-HpcNetworkPathCacheValid
-        }
-        return
-    }
-
-    $info = Get-HpcHostSessionInfo -HostRole $hostRole
-    Write-Host ("SSH session for {0} is missing, stale, or fails remote probe." -f $info.Label) -ForegroundColor Yellow
-    Invoke-HpcOpenSessionPopup
-    if (-not (Test-HpcHostSessionReady -HostRole $hostRole)) {
-        throw "SSH session for $($info.Label) is still not ready after OTP popup."
-    }
-    if ((Test-HpcHostSessionReady -HostRole Data) -and (Test-HpcHostSessionReady -HostRole Login)) {
-        Set-HpcSessionPathCacheValid
-        Set-HpcNetworkPathCacheValid
-    }
-}
-
-function Invoke-HpcTransportWithRetry {
-    param(
-        [Parameter(Mandatory = $true)][scriptblock]$Transport,
-        [Parameter(Mandatory = $true)][string]$Spec,
-        [switch]$SkipPreflight
-    )
-
-    if (-not $SkipPreflight) {
-        Ensure-HpcHostSessionReady -Spec $Spec
-    }
-
-    try {
-        return & $Transport
-    }
-    catch {
-        if ($SkipPreflight) {
-            throw
-        }
-        Reset-HpcPathCaches
-        Ensure-HpcHostSessionReady -Spec $Spec -ForceNetworkRepair
-        return & $Transport
-    }
-}
-
-function Invoke-HpcSsh {
-    param(
-        [Parameter(Mandatory = $true)][string]$Spec,
-        [Parameter(Mandatory = $true)][string]$RemoteCommand,
-        [switch]$SkipPreflight
-    )
-    $command = "mkdir -p ~/.ssh/pku_hpc_cm && ssh $SshControlOptions $(Quote-Bash $Spec) $(Quote-Bash $RemoteCommand)"
-    if ($SkipPreflight) {
-        Invoke-WslBash $command
-        return
-    }
-    Invoke-HpcTransportWithRetry -Spec $Spec -Transport { Invoke-WslBash $command }
-}
-
-function Invoke-HpcScp {
-    param(
-        [Parameter(Mandatory = $true)][string]$Source,
-        [Parameter(Mandatory = $true)][string]$Destination,
-        [switch]$Recursive,
-        [switch]$SkipPreflight
-    )
-    $recursiveArg = ""
-    if ($Recursive) {
-        $recursiveArg = "-r "
-    }
-    $command = "mkdir -p ~/.ssh/pku_hpc_cm && scp $SshControlOptions $recursiveArg$(Quote-Bash $Source) $(Quote-Bash $Destination)"
-    if ($SkipPreflight) {
-        Invoke-WslBash $command
-        return
-    }
-    if ($Source -match "@") {
-        $role = Get-HostRoleFromSpec -Spec (($Source -split ":")[0])
-    }
-    elseif ($Destination -match "@") {
-        $role = Get-HostRoleFromSpec -Spec (($Destination -split ":")[0])
-    }
-    else {
-        throw "Could not determine SSH host from scp source or destination."
-    }
-    $spec = (Get-HpcHostSessionInfo -HostRole $role).Spec
-    Invoke-HpcTransportWithRetry -Spec $spec -Transport { Invoke-WslBash $command }
-}
-
-function Invoke-HpcOpenSessionHost {
-    param(
-        [Parameter(Mandatory = $true)]
-        [ValidateSet("Data", "Login")]
-        [string]$Role
-    )
-    $info = Get-HpcHostSessionInfo -HostRole $Role
-    Invoke-WslBash "mkdir -p ~/.ssh/pku_hpc_cm"
-    Remove-StaleControlSocket -Spec $info.Spec -HostName $info.HostName
-    if (Test-Path -LiteralPath $CredentialPath -PathType Leaf) {
-        Write-Host "Stored password enabled. Enter OTP when prompted for $($info.Label)."
-        $probe = Get-HpcHostProbeMarker -HostRole $Role
-        Invoke-HpcInteractiveMaster -Spec $info.Spec `
-            -HostLabel $info.HostName `
-            -ProbeMarker $probe.Marker `
-            -ProbeHostToken $probe.ExpectedHostToken
-    }
-    else {
-        Invoke-WslBash "ssh $SshControlOptions -MNf $(Quote-Bash $info.Spec)"
-    }
-}
-
-function Invoke-HpcOpenSessionPopup {
-    $popupScript = Join-Path $PSScriptRoot "hpc_otp_session_window.ps1"
-    $popupBat = Join-Path $PSScriptRoot "hpc_otp_popup.bat"
-    if (-not (Test-Path -LiteralPath $popupScript -PathType Leaf)) {
-        throw "OTP popup script not found: $popupScript"
-    }
-    if (-not (Test-Path -LiteralPath $popupBat -PathType Leaf)) {
-        throw "OTP popup launcher not found: $popupBat"
-    }
-
-    if ($env:HPC_STABILITY_RUN -eq "1") {
-        $stabilityPath = Join-Path $CredentialDirectory "stability_run.json"
-        $count = 0
-        if (Test-Path -LiteralPath $stabilityPath) {
-            try {
-                $state = Get-Content -LiteralPath $stabilityPath -Raw -Encoding UTF8 | ConvertFrom-Json
-                $count = [int]$state.otp_popup_count
-            }
-            catch {
-                $count = 0
-            }
-        }
-        @{ otp_popup_count = ($count + 1) } | ConvertTo-Json | Set-Content -LiteralPath $stabilityPath -Encoding UTF8
-    }
-
-    Write-Host "Opening OTP session window." -ForegroundColor Cyan
-    Write-Host ("Saved portal password is used automatically. Enter OTP once for {0}, then once for {1}." -f $DataHost, $LoginHost) -ForegroundColor Cyan
-    Write-Host "If no window appears, double-click:" -ForegroundColor Yellow
-    Write-Host "  $popupBat" -ForegroundColor Yellow
-    Write-Host ""
-
-    $process = Start-Process -FilePath $popupBat `
-        -ArgumentList $Config `
-        -WorkingDirectory $RepoRoot `
-        -WindowStyle Normal `
-        -PassThru -Wait
-
-    $exitCode = $process.ExitCode
-    if ($exitCode -ne 0) {
-        throw "OTP session window exited with code $exitCode. Both $DataHost and $LoginHost must be ready."
-    }
 }
 
 switch ($Action) {
@@ -408,81 +199,12 @@ switch ($Action) {
         }
     }
 
-    "doctor" {
-        $mode = Get-ConfigProperty $Cfg "connection_mode" "wsl_ssh"
-        $refreshed = Refresh-HpcEndpointCache
-        Write-Host "Config: $Config"
-        Write-Host "Cluster: $ClusterName"
-        Write-Host "Mode: $mode"
-        Write-Host "Login: $LoginSpec"
-        Write-Host "Data:  $DataSpec"
-        Write-Host ("Endpoint cache: {0}" -f $refreshed.CachePath)
-        Write-Host ("Resolved IPs: login={0} data={1}" -f $refreshed.LoginIp, $refreshed.DataIp)
-        Invoke-WslBash "printf 'WSL: '; uname -a; printf 'SSH: '; ssh -V 2>&1; getent hosts $(Quote-Bash $LoginHost); getent hosts $(Quote-Bash $DataHost)"
-        Write-Host ""
-        Show-HpcNetworkDiagnostics
+    { $_ -in $DeprecatedSessionActions.Keys } {
+        Throw-DeprecatedAction -Name $Action
     }
 
-    "open-session" {
-        Invoke-WslBash "mkdir -p ~/.ssh/pku_hpc_cm"
-        Remove-StaleControlSocket -Spec $DataSpec -HostName $DataHost
-        Remove-StaleControlSocket -Spec $LoginSpec -HostName $LoginHost
-        if (-not (Test-HpcHostSessionReady -HostRole Data)) {
-            Invoke-HpcOpenSessionHost -Role Data
-        }
-        if (-not (Test-HpcHostSessionReady -HostRole Login)) {
-            Invoke-HpcOpenSessionHost -Role Login
-        }
-        Write-Host "SSH control sessions opened for $DataSpec and $LoginSpec."
-    }
-
-    "open-session-popup" {
-        Invoke-HpcOpenSessionPopup
-        Write-Host "SSH control sessions confirmed for $DataSpec and $LoginSpec."
-    }
-
-    "ensure-session" {
-        Sync-HpcPathCacheVpnFingerprint
-        if ((Test-HpcHostSessionReady -HostRole Data) -and (Test-HpcHostSessionReady -HostRole Login)) {
-            Set-HpcSessionPathCacheValid
-            Set-HpcNetworkPathCacheValid
-            Write-Host "SSH sessions already ready for $DataSpec and $LoginSpec (ControlMaster + remote probe)."
-        }
-        else {
-            if (-not (Ensure-HpcNetworkPath -AllowElevation -ConfigPath $Config)) {
-                throw "HPC network path is unreachable. Run -Action repair-routes-elevated or -Action connect."
-            }
-            Write-Host "SSH sessions are missing, stale, or fail remote probe."
-            Invoke-HpcOpenSessionPopup
-            if (-not (Test-HpcSessionReady)) {
-                throw "SSH sessions are still not ready after OTP popup."
-            }
-            Set-HpcSessionPathCacheValid
-            Set-HpcNetworkPathCacheValid
-            Write-Host "SSH sessions confirmed for $DataSpec and $LoginSpec."
-        }
-    }
-
-    "connect" {
-        Sync-HpcPathCacheVpnFingerprint
-        if ((Test-HpcHostSessionReady -HostRole Data) -and (Test-HpcHostSessionReady -HostRole Login)) {
-            Set-HpcSessionPathCacheValid
-            Set-HpcNetworkPathCacheValid
-            Write-Host "HPC connect: network and SSH sessions already ready."
-        }
-        else {
-            if (-not (Ensure-HpcNetworkPath -AllowElevation -ConfigPath $Config)) {
-                throw "HPC network path is unreachable after route repair."
-            }
-            Write-Host "HPC connect: network ready; opening OTP session window."
-            Invoke-HpcOpenSessionPopup
-            if (-not (Test-HpcSessionReady)) {
-                throw "HPC connect failed: SSH sessions not ready after OTP popup."
-            }
-            Set-HpcSessionPathCacheValid
-            Set-HpcNetworkPathCacheValid
-            Write-Host "HPC connect: network and SSH sessions ready."
-        }
+    { $_ -in $WslOnlyActions } {
+        throw ("Action '{0}' is WSL-only. Use: ./scripts/hpc.sh --cluster {1} --action {0}" -f $Action, $ClusterName)
     }
 
     "probe-network" {
@@ -516,63 +238,24 @@ switch ($Action) {
         Write-Host "Elevated route repair OK; HPC endpoints reachable via SSH banner."
     }
 
+    "doctor" {
+        Invoke-WslHpcSh -WslAction doctor -WslCluster $ClusterName
+    }
+
+    "ensure-session" {
+        Invoke-WslHpcSh -WslAction ensure-session -WslCluster $ClusterName
+    }
+
     "session-status" {
-        $status = Get-HpcSessionStatusMap
-        foreach ($role in @("Data", "Login")) {
-            $control = if ($role -eq "Data") { $status.DataControl } else { $status.LoginControl }
-            $probe = if ($role -eq "Data") { $status.DataProbe } else { $status.LoginProbe }
-            $ready = if ($role -eq "Data") { $status.Data } else { $status.Login }
-            $label = if ($role -eq "Data") { "data" } else { "login" }
-            $state = if ($ready) {
-                "healthy"
-            }
-            elseif ($control -and -not $probe) {
-                "stale"
-            }
-            else {
-                "missing"
-            }
-            Write-Output ("{0}=control:{1} probe:{2} {3}" -f $label, ($(if ($control) { "ok" } else { "no" })), ($(if ($probe) { "ok" } else { "no" })), $state)
-        }
-        return
-    }
-
-    "probe-session" {
-        $status = Get-HpcSessionStatusMap
-        foreach ($role in @("Data", "Login")) {
-            $info = Get-HpcHostSessionInfo -HostRole $role
-            $control = if ($role -eq "Data") { $status.DataControl } else { $status.LoginControl }
-            $probe = if ($role -eq "Data") { $status.DataProbe } else { $status.LoginProbe }
-            $ready = if ($role -eq "Data") { $status.Data } else { $status.Login }
-            Write-Host ("{0}: control={1} probe={2} ready={3}" -f $info.Label, $control, $probe, $ready)
-        }
-        return
-    }
-
-    "open-session-host" {
-        if ([string]::IsNullOrWhiteSpace($HostRole)) {
-            throw "Action 'open-session-host' requires -HostRole Data or Login."
-        }
-        Invoke-HpcOpenSessionHost -Role $HostRole
-        if (-not (Test-HpcHostSessionReady -HostRole $HostRole)) {
-            throw "SSH session is still not ready for host role '$HostRole'."
-        }
-        $info = Get-HpcHostSessionInfo -HostRole $HostRole
-        Write-Host "SSH session confirmed for $($info.Spec)."
-    }
-
-    "check-session" {
-        Invoke-WslBash "ssh $SshControlOptions -O check $(Quote-Bash $DataSpec); ssh $SshControlOptions -O check $(Quote-Bash $LoginSpec)"
-        $status = Get-HpcSessionStatusMap
-        Write-Host ("Remote probe data={0} login={1}" -f $status.DataProbe, $status.LoginProbe)
-        if (-not ($status.Data -and $status.Login)) {
-            throw "One or both hosts failed the strong readiness check."
-        }
+        Invoke-WslHpcSh -WslAction session-status -WslCluster $ClusterName
     }
 
     "close-session" {
-        Invoke-WslBash "ssh $SshControlOptions -O exit $(Quote-Bash $DataSpec) || true; ssh $SshControlOptions -O exit $(Quote-Bash $LoginSpec) || true"
-        Reset-HpcPathCaches
+        Invoke-WslHpcSh -WslAction close-session -WslCluster $ClusterName
+    }
+
+    "check-session" {
+        Invoke-WslHpcSh -WslAction check-session -WslCluster $ClusterName
     }
 
     "upload" {
@@ -580,36 +263,13 @@ switch ($Action) {
             throw "Action 'upload' requires -LocalPath and -RemotePath."
         }
         $role = if ([string]::IsNullOrWhiteSpace($HostRole)) { "Data" } else { $HostRole }
-        $spec = Get-HostSpec -Role $role
-        $localFull = [IO.Path]::GetFullPath($LocalPath)
-        if (-not (Test-Path -LiteralPath $localFull)) {
-            throw "Local path not found: $LocalPath"
+        $localWsl = Resolve-LocalPathWsl -Path ([IO.Path]::GetFullPath($LocalPath))
+        $extra = @{
+            local_path  = $localWsl
+            remote_path = $RemotePath
+            host_role   = $role
         }
-        $localWsl = Resolve-LocalPathWsl -Path $localFull
-        $remote = $RemotePath.TrimEnd("/")
-        $isDir = Test-Path -LiteralPath $localFull -PathType Container
-        if ($isDir) {
-            # scp -r dir to dest/ nests as dest/dir; upload to parent so remote leaf matches local leaf.
-            $remoteParent = ($remote -replace "/[^/]+$", "")
-            if ([string]::IsNullOrWhiteSpace($remoteParent)) {
-                $remoteParent = "/"
-            }
-            $localLeaf = Split-Path -Leaf $localFull
-            $remoteLeaf = Split-Path -Leaf $remote
-            if ($localLeaf -ne $remoteLeaf) {
-                throw ("Directory upload requires matching leaf names (local={0} remote={1})." -f $localLeaf, $remoteLeaf)
-            }
-            Invoke-HpcSsh -Spec $spec -RemoteCommand ("mkdir -p " + (Quote-Bash $remoteParent) + " && rm -rf " + (Quote-Bash $remote))
-            Invoke-HpcScp -Source $localWsl -Destination ($spec + ":" + $remoteParent + "/") -Recursive
-        }
-        else {
-            $remoteParent = ($remote -replace "/[^/]+$", "")
-            if ([string]::IsNullOrWhiteSpace($remoteParent)) {
-                $remoteParent = "/"
-            }
-            Invoke-HpcSsh -Spec $spec -RemoteCommand ("mkdir -p " + (Quote-Bash $remoteParent))
-            Invoke-HpcScp -Source $localWsl -Destination ($spec + ":" + $remote)
-        }
+        Invoke-WslHpcSh -WslAction upload -WslCluster $ClusterName -ExtraArgs $extra
     }
 
     "download" {
@@ -617,28 +277,13 @@ switch ($Action) {
             throw "Action 'download' requires -LocalPath and -RemotePath."
         }
         $role = if ([string]::IsNullOrWhiteSpace($HostRole)) { "Data" } else { $HostRole }
-        $spec = Get-HostSpec -Role $role
-        $localFull = [IO.Path]::GetFullPath($LocalPath)
-        $localWsl = Resolve-LocalPathWsl -Path $localFull
-        $remote = $RemotePath.TrimEnd("/")
-        $localExistsAsDir = Test-Path -LiteralPath $localFull -PathType Container
-        $localExistsAsFile = Test-Path -LiteralPath $localFull -PathType Leaf
-        # Treat as file when: local already a file, or local does not exist and has an extension,
-        # or remote path has a file extension. Otherwise treat as directory download.
-        $remoteLeaf = Split-Path -Leaf $remote
-        $remoteLooksLikeFile = $remoteLeaf -match '\.[A-Za-z0-9]+$'
-        $localLooksLikeFile = ([IO.Path]::GetExtension($localFull) -ne "")
-        $asFile = $localExistsAsFile -or ((-not $localExistsAsDir) -and ($localLooksLikeFile -or $remoteLooksLikeFile))
-        if ($asFile) {
-            $localParent = [IO.Path]::GetDirectoryName($localFull)
-            $localParentWsl = Resolve-LocalPathWsl -Path $localParent
-            Invoke-WslBash ("mkdir -p " + (Quote-Bash $localParentWsl))
-            Invoke-HpcScp -Source ($spec + ":" + $remote) -Destination $localWsl
+        $localWsl = Resolve-LocalPathWsl -Path ([IO.Path]::GetFullPath($LocalPath))
+        $extra = @{
+            local_path  = $localWsl
+            remote_path = $RemotePath
+            host_role   = $role
         }
-        else {
-            Invoke-WslBash ("mkdir -p " + (Quote-Bash $localWsl))
-            Invoke-HpcScp -Source ($spec + ":" + $remote) -Destination ($localWsl + "/") -Recursive
-        }
+        Invoke-WslHpcSh -WslAction download -WslCluster $ClusterName -ExtraArgs $extra
     }
 
     "run" {
@@ -646,13 +291,10 @@ switch ($Action) {
             throw "Action 'run' requires -RemoteCommand."
         }
         $role = if ([string]::IsNullOrWhiteSpace($HostRole)) { "Login" } else { $HostRole }
-        $spec = Get-HostSpec -Role $role
-        $output = Invoke-HpcSshCapture -Spec $spec -RemoteCommand $RemoteCommand
-        Write-Host $output
-        Write-Output $output
-    }
-
-    { $_ -in @("quota", "quota-json", "transfer-apply") } {
-        throw ("Action '{0}' is WSL-only. Use: ./scripts/hpc.sh --cluster {1} --action {0}" -f $Action, $ClusterName)
+        $extra = @{
+            remote_command = $RemoteCommand
+            host_role      = $role
+        }
+        Invoke-WslHpcSh -WslAction run -WslCluster $ClusterName -ExtraArgs $extra
     }
 }

@@ -15,12 +15,11 @@ $ErrorActionPreference = "Stop"
 Initialize-StabilityRun
 try {
     Wait-OperatorStep -Message "S5 prep: Ensure VPN state is stable and session is healthy, then press Enter."
-    Invoke-HpcHarness -Action connect -Cluster $Cluster
+    Invoke-HpcHarness -Action ensure-session -Cluster $Cluster
     if (-not (Get-SessionHealthy -Cluster $Cluster)) {
         throw "Session is not healthy before VPN toggle."
     }
 
-    $popupBefore = Get-OtpPopupCount
     Wait-OperatorStep -Message "S5: Toggle Anycast VPN (ON<->OFF) while keeping campus WLAN, then press Enter."
     Invoke-HpcHarness -Action repair-routes -Cluster $Cluster | Out-Null
     $recovery = Wait-SessionHealthy -Cluster $Cluster -TimeoutSeconds $RecoveryTimeoutSeconds
@@ -28,19 +27,17 @@ try {
         Invoke-HpcHarness -Action ensure-session -Cluster $Cluster
         $recovery = Wait-SessionHealthy -Cluster $Cluster -TimeoutSeconds $RecoveryTimeoutSeconds
     }
-    $popupAfter = Get-OtpPopupCount
-    $newPopups = $popupAfter - $popupBefore
     $healthy = ($recovery -ge 0) -and (Get-SessionHealthy -Cluster $Cluster)
+    $metrics = Get-LatestO2Metrics
     $report = @{
         scenario         = "S5"
         cluster          = $Cluster
         vpn_state        = "hot_toggle"
         session_healthy  = $healthy
-        otp_popup_count  = $newPopups
         recovery_seconds = [math]::Max(0, $recovery)
-        o2_seconds       = 0
-        o2a_seconds      = 0
-        pass             = ($healthy -and ($newPopups -eq 0) -and ($recovery -ge 0) -and ($recovery -le $RecoveryTimeoutSeconds))
+        o2_seconds       = $metrics.o2_seconds
+        o2a_seconds      = $metrics.o2a_seconds
+        pass             = ($healthy -and ($recovery -ge 0) -and ($recovery -le $RecoveryTimeoutSeconds) -and (Test-O2Thresholds -Metrics $metrics))
     }
     Write-StabilityReport -Report $report | Out-Null
     if (-not $report.pass) { exit 1 }

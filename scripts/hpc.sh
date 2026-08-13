@@ -7,8 +7,6 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 STATE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/AI_HPC"
 TOTP_SEED_FILE="${HPC_TOTP_SEED_FILE:-$STATE_DIR/totp_seed}"
 CONTROL_DIR="${HOME}/.ssh/pku_hpc_cm"
-CONTROL_PATH="${CONTROL_DIR}/%r@%h:%p"
-OTP_TIMING_PATH="${HPC_OTP_TIMING_PATH:-$STATE_DIR/otp_timing.json}"
 
 CLUSTER=""
 ACTION=""
@@ -31,7 +29,7 @@ usage() {
 Usage: hpc.sh --cluster wm1|wmsk1|wm2 --action <name> [options]
 
 Actions:
-  ensure-session, connect, session-status, close-session, doctor
+  ensure-session, session-status, close-session, check-session, doctor
   upload, download, transfer-apply, run, quota, quota-json
   repair-routes, repair-routes-elevated
 
@@ -78,7 +76,10 @@ done
 [[ -n "$ACTION" ]] || { usage; die "--action is required"; }
 
 case "$ACTION" in
-  doctor|ensure-session|connect|session-status|close-session|upload|download|transfer-apply|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session) ;;
+  doctor|ensure-session|session-status|close-session|upload|download|transfer-apply|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session) ;;
+  connect)
+    die "Action 'connect' is deprecated. Use: ./scripts/hpc.sh --cluster $CLUSTER --action ensure-session"
+    ;;
   set-password|password-status|clear-password)
     die "Action '$ACTION' stays on Windows (DPAPI). Use hpc_wsl.ps1."
     ;;
@@ -123,14 +124,10 @@ eps=cfg.get("hpc_endpoints") or {}
 print(eps.get("data_ip",""))
 PY
 )"
-DATA_PROBE_TOKEN="$(json_get data_probe_token "")"
-LOGIN_PROBE_TOKEN="$(json_get login_probe_token "")"
 TCP_PORT="$(json_get hpc_tcp_port 22)"
 BANNER_TIMEOUT="$(json_get hpc_banner_timeout_sec 4)"
 
 [[ -n "$USER_NAME" && -n "$LOGIN_HOST" && -n "$DATA_HOST" ]] || die "incomplete config: $CONFIG_PATH"
-if [[ -z "$DATA_PROBE_TOKEN" ]]; then DATA_PROBE_TOKEN="${DATA_HOST%%.*}"; fi
-if [[ -z "$LOGIN_PROBE_TOKEN" ]]; then LOGIN_PROBE_TOKEN="${LOGIN_HOST%%.*}"; fi
 
 LOGIN_SPEC="${USER_NAME}@${LOGIN_HOST}"
 DATA_SPEC="${USER_NAME}@${DATA_HOST}"
@@ -140,7 +137,7 @@ SSH_OPTS=(
   -o PubkeyAuthentication=no
   -o ControlMaster=auto
   -o "ControlPersist=${CONTROL_PERSIST}"
-  -o "ControlPath=${CONTROL_PATH}"
+  -o "ControlPath=${CONTROL_DIR}/%r@%h:%p"
   -o ServerAliveInterval=60
   -o ServerAliveCountMax=3
   -o TCPKeepAlive=yes
@@ -258,122 +255,38 @@ ensure_network() {
   done
 }
 
-ssh_check() {
-  local spec="$1"
-  ssh "${SSH_OPTS[@]}" -O check "$spec" >/dev/null 2>&1
+session_lib() {
+  python3 "${SCRIPT_DIR}/hpc_session_lib.py" "$@" --config "$CONFIG_PATH"
 }
 
-ssh_exit_master() {
-  local spec="$1"
-  ssh "${SSH_OPTS[@]}" -O exit "$spec" >/dev/null 2>&1 || true
-}
-
-remove_stale_socket() {
-  local host="$1"
-  local spec="$2"
-  local sock="${CONTROL_DIR}/${USER_NAME}@${host}:22"
-  if [[ -S "$sock" ]]; then
-    if ! ssh_check "$spec"; then
-      rm -f -- "$sock"
-    fi
-  fi
-}
-
-remote_probe() {
-  local spec="$1"
-  local token="$2"
-  local out
-  out="$(timeout 5 ssh "${SSH_OPTS[@]}" "$spec" 'echo __hpc_probe_ok__; hostname' 2>/dev/null || true)"
-  [[ "$out" == *__hpc_probe_ok__* && "$out" == *"$token"* ]]
-}
-
-host_ready() {
-  local role="$1"
-  local spec token
-  if [[ "$role" == "Data" ]]; then
-    spec="$DATA_SPEC"; token="$DATA_PROBE_TOKEN"
-  else
-    spec="$LOGIN_SPEC"; token="$LOGIN_PROBE_TOKEN"
-  fi
-  ssh_check "$spec" || return 1
-  if remote_probe "$spec" "$token"; then
-    return 0
-  fi
-  sleep 0.2
-  remote_probe "$spec" "$token"
-}
-
-get_dpapi_password() {
-  [[ -x "$POWERSHELL_EXE" || -f "$POWERSHELL_EXE" ]] || die "powershell.exe not found: $POWERSHELL_EXE"
-  "$POWERSHELL_EXE" -NoProfile -Command '
-$ErrorActionPreference = "Stop"
-$p = Join-Path $env:LOCALAPPDATA "AI_HPC\hpc_password.dpapi"
-if (-not (Test-Path -LiteralPath $p)) { Write-Error "DPAPI password missing. Run hpc_wsl.ps1 -Action set-password on Windows."; exit 1 }
-$enc = (Get-Content -LiteralPath $p -Raw -Encoding ASCII).Trim()
-$sec = ConvertTo-SecureString $enc
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-try {
-  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-  [Console]::Out.Write($plain)
-} finally {
-  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-}
-' | tr -d '\r'
-}
-
-open_host_session() {
-  local role="$1"
-  local spec host token label
-  if [[ "$role" == "Data" ]]; then
-    spec="$DATA_SPEC"; host="$DATA_HOST"; token="$DATA_PROBE_TOKEN"; label="$DATA_HOST (upload/download)"
-  else
-    spec="$LOGIN_SPEC"; host="$LOGIN_HOST"; token="$LOGIN_PROBE_TOKEN"; label="$LOGIN_HOST (Slurm control)"
-  fi
-  remove_stale_socket "$host" "$spec"
-  log ">>> Opening SSH ControlMaster for ${spec}"
-  local password
-  password="$(get_dpapi_password)" || die "failed to decrypt Windows DPAPI password"
-  [[ -n "$password" ]] || die "empty DPAPI password"
-  mkdir -p "$STATE_DIR"
-  export HPC_SSH_PASSWORD="$password"
-  export HPC_TOTP_SEED_FILE="$TOTP_SEED_FILE"
-  export HPC_OTP_TIMING_PATH="$OTP_TIMING_PATH"
-  set +e
-  python3 "${SCRIPT_DIR}/hpc_ssh_interactive.py" \
-    --spec "$spec" \
-    --control-path "$CONTROL_PATH" \
-    --persist "$CONTROL_PERSIST" \
-    --host-label "$host" \
-    --probe-marker "__hpc_probe_ok__" \
-    --probe-host-token "$token"
-  local rc=$?
-  set -e
-  unset HPC_SSH_PASSWORD
-  password=""
-  [[ "$rc" -eq 0 ]] || die "interactive SSH setup failed for ${label} (exit ${rc})"
-  host_ready "$role" || die "session not ready after connect for ${label}"
-}
-
-ensure_session() {
+session_ensure_both() {
   ensure_network || die "HPC network path unreachable"
-  local need=0
-  if ! host_ready Data; then need=1; fi
-  if ! host_ready Login; then need=1; fi
-  if [[ "$need" -eq 0 ]]; then
-    log "SSH sessions already ready for ${DATA_SPEC} and ${LOGIN_SPEC} (ControlMaster + remote probe)."
-    return 0
+  session_lib ensure-both || die "ensure-session failed"
+}
+
+session_ensure_role() {
+  local role="$1"
+  ensure_network || die "HPC network path unreachable"
+  session_lib ensure-role --role "$role" || die "ensure-role ${role} failed"
+}
+
+spec_to_role() {
+  local spec="$1"
+  if [[ "$spec" == "$DATA_SPEC" ]]; then
+    echo "Data"
+  elif [[ "$spec" == "$LOGIN_SPEC" ]]; then
+    echo "Login"
+  else
+    die "unknown SSH spec for transport: $spec"
   fi
-  log "SSH sessions missing/stale; rebuilding (TOTP auto if seed present)..."
-  if ! host_ready Data; then open_host_session Data; fi
-  if ! host_ready Login; then open_host_session Login; fi
-  host_ready Data && host_ready Login || die "sessions still not ready after rebuild"
-  log "SSH sessions confirmed for ${DATA_SPEC} and ${LOGIN_SPEC}."
 }
 
 transport_ssh() {
   local spec="$1"
   shift
-  ensure_session
+  local role
+  role="$(spec_to_role "$spec")"
+  session_ensure_role "$role"
   set +e
   ssh "${SSH_OPTS[@]}" "$spec" "$@"
   local rc=$?
@@ -382,12 +295,7 @@ transport_ssh() {
     log_dim "SSH transport failed (rc=${rc}); forcing network repair + session rebuild..."
     WAIT_NETWORK=0
     ensure_network || die "network repair failed during transport retry"
-    # Force rebuild of the relevant host by exiting master if probe fails
-    if [[ "$spec" == "$DATA_SPEC" ]]; then
-      if ! host_ready Data; then open_host_session Data; fi
-    else
-      if ! host_ready Login; then open_host_session Login; fi
-    fi
+    session_ensure_role "$role"
     ssh "${SSH_OPTS[@]}" "$spec" "$@"
   fi
 }
@@ -395,7 +303,9 @@ transport_ssh() {
 transport_scp() {
   local role_spec="$1"
   shift
-  ensure_session
+  local role
+  role="$(spec_to_role "$role_spec")"
+  session_ensure_role "$role"
   set +e
   scp "${SSH_OPTS[@]}" "$@"
   local rc=$?
@@ -403,11 +313,7 @@ transport_scp() {
   if [[ "$rc" -ne 0 ]]; then
     log_dim "SCP failed (rc=${rc}); repairing and retrying..."
     ensure_network || die "network repair failed during scp retry"
-    if [[ "$role_spec" == "$DATA_SPEC" ]]; then
-      if ! host_ready Data; then open_host_session Data; fi
-    else
-      if ! host_ready Login; then open_host_session Login; fi
-    fi
+    session_ensure_role "$role"
     scp "${SSH_OPTS[@]}" "$@"
   fi
 }
@@ -423,29 +329,7 @@ resolve_role_spec() {
 }
 
 action_session_status() {
-  local role control probe state label spec
-  for role in Data Login; do
-    if [[ "$role" == "Data" ]]; then
-      label="data"
-      spec="$DATA_SPEC"
-    else
-      label="login"
-      spec="$LOGIN_SPEC"
-    fi
-    if ssh_check "$spec"; then
-      control="ok"
-    else
-      control="no"
-    fi
-    if [[ "$control" == "ok" ]] && host_ready "$role"; then
-      probe="ok"; state="healthy"
-    elif [[ "$control" == "ok" ]]; then
-      probe="no"; state="stale"
-    else
-      probe="no"; state="missing"
-    fi
-    printf '%s=control:%s probe:%s %s\n' "$label" "$control" "$probe" "$state"
-  done
+  session_lib status
 }
 
 action_doctor() {
@@ -495,7 +379,9 @@ action_doctor() {
   fi
   # Fail doctor if core probes fail
   probe_network_ok || die "doctor: network banner probe failed"
-  host_ready Data && host_ready Login || log_dim "doctor: sessions not ready (run ensure-session)"
+  if ! session_lib is-healthy --role Data || ! session_lib is-healthy --role Login; then
+    log_dim "doctor: sessions not ready (run ensure-session)"
+  fi
 }
 
 action_upload() {
@@ -624,14 +510,9 @@ PY
 
 case "$ACTION" in
   doctor) action_doctor ;;
-  ensure-session) ensure_session ;;
-  connect) ensure_session; log "HPC connect: network and SSH sessions ready." ;;
+  ensure-session) session_ensure_both ;;
   session-status) action_session_status ;;
-  close-session)
-    ssh_exit_master "$DATA_SPEC"
-    ssh_exit_master "$LOGIN_SPEC"
-    log "Closed ControlMaster sessions for ${DATA_SPEC} and ${LOGIN_SPEC}."
-    ;;
+  close-session) session_lib close ;;
   probe-network)
     if probe_network_ok; then
       log "banner probe ok for login and data"
@@ -649,7 +530,7 @@ case "$ACTION" in
     probe_network_ok || die "elevated repair completed but banner still fails"
     ;;
   check-session)
-    ensure_session
+    session_ensure_both
     action_session_status
     ;;
   upload) action_upload ;;
