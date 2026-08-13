@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import subprocess
 import sys
@@ -15,6 +16,10 @@ from typing import Callable, Protocol, Sequence
 SCRIPTS_DIR = Path(__file__).resolve().parent
 
 import hpc_totp  # noqa: E402
+
+STORE_CREDENTIALS_HINT = (
+    "run ./scripts/hpc.sh --action store-credentials in a WSL terminal"
+)
 
 RunFn = Callable[..., subprocess.CompletedProcess[str]]
 SeedReader = Callable[[], str | None]
@@ -38,6 +43,10 @@ class TotpSeedInvalidError(RuntimeError):
     """TOTP seed exists but cannot be decoded."""
 
 
+class NonInteractiveError(RuntimeError):
+    """store-credentials requires an interactive terminal."""
+
+
 class TotpSeedStatus(str, Enum):
     MISSING = "missing"
     VALID = "valid"
@@ -55,6 +64,8 @@ class PasswordStore(Protocol):
 
     def retrieve(self) -> str: ...
 
+    def store(self, password: str) -> None: ...
+
 
 _DPAPI_DECRYPT_PS = """
 $ErrorActionPreference = "Stop"
@@ -69,6 +80,18 @@ try {
 } finally {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
 }
+""".strip()
+
+_DPAPI_STORE_PS = """
+$ErrorActionPreference = "Stop"
+$plain = [Console]::In.ReadToEnd()
+if ([string]::IsNullOrEmpty($plain)) { Write-Error "empty password"; exit 1 }
+$dir = Join-Path $env:LOCALAPPDATA "AI_HPC"
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$p = Join-Path $dir "hpc_password.dpapi"
+$secure = ConvertTo-SecureString -String $plain -AsPlainText -Force
+$enc = ConvertFrom-SecureString $secure
+Set-Content -LiteralPath $p -Value $enc -Encoding ASCII
 """.strip()
 
 _DPAPI_CONFIGURED_PS = (
@@ -110,7 +133,7 @@ class DpapiPasswordStore:
     def retrieve(self) -> str:
         if not self.is_configured():
             raise PasswordMissingError(
-                "portal password not configured; run hpc_wsl.ps1 -Action set-password on Windows"
+                "portal password not configured; {0}".format(STORE_CREDENTIALS_HINT)
             )
         try:
             proc = self._powershell(_DPAPI_DECRYPT_PS, capture=True)
@@ -122,6 +145,26 @@ class DpapiPasswordStore:
         if not password:
             raise PasswordEmptyError("portal password is empty")
         return password
+
+    def store(self, password: str) -> None:
+        if not password:
+            raise PasswordEmptyError("portal password is empty")
+        if not Path(self._powershell_exe).exists():
+            raise RuntimeError(
+                "powershell.exe not found: {0}".format(self._powershell_exe)
+            )
+        try:
+            self._run(
+                [self._powershell_exe, "-NoProfile", "-Command", _DPAPI_STORE_PS],
+                check=True,
+                capture_output=True,
+                text=True,
+                input=password,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(
+                "failed to store portal password via DPAPI"
+            ) from exc
 
 
 def credentials_config_from_env(
@@ -208,7 +251,9 @@ class CredentialsModule:
         except ValueError as exc:
             raise TotpSeedInvalidError("TOTP seed is invalid") from exc
         if raw is None:
-            raise TotpSeedMissingError("TOTP seed not configured")
+            raise TotpSeedMissingError(
+                "TOTP seed not configured; {0}".format(STORE_CREDENTIALS_HINT)
+            )
         try:
             hpc_totp.decode_base32(hpc_totp.parse_secret(raw))
         except ValueError as exc:
@@ -245,12 +290,17 @@ class CredentialsModule:
     def store_totp_seed(self, secret: str, *, seed_file: Path | None = None) -> Path:
         return hpc_totp.write_seed_file(secret, seed_file or self._config.seed_file)
 
+    def store_portal_password(self, password: str) -> None:
+        self._password_store.store(password)
+
     def format_doctor_lines(self) -> list[str]:
         lines: list[str] = []
         if self.password_is_configured():
             lines.append("DPAPI password: configured")
         else:
-            lines.append("DPAPI password: MISSING")
+            lines.append(
+                "DPAPI password: MISSING — {0}".format(STORE_CREDENTIALS_HINT)
+            )
         status = self.totp_seed_status()
         seed_path = self._config.seed_file
         if status == TotpSeedStatus.VALID:
@@ -259,9 +309,45 @@ class CredentialsModule:
             lines.append("TOTP seed: INVALID ({0})".format(seed_path))
         else:
             lines.append(
-                "TOTP seed: missing ({0}) — OTP will be interactive".format(seed_path)
+                "TOTP seed: missing ({0}) — {1}".format(seed_path, STORE_CREDENTIALS_HINT)
             )
         return lines
+
+
+PromptFn = Callable[[str], str]
+InteractiveFn = Callable[[], bool]
+
+
+def store_credentials(
+    module: CredentialsModule,
+    *,
+    is_interactive: InteractiveFn | None = None,
+    read_password: PromptFn | None = None,
+    read_secret: PromptFn | None = None,
+) -> None:
+    """Prompt for portal password and TOTP seed; store both (TTY only)."""
+    tty_check = is_interactive or (lambda: sys.stdin.isatty() and sys.stdout.isatty())
+    if not tty_check():
+        raise NonInteractiveError(
+            "store-credentials must be run in an interactive WSL terminal "
+            "(not from a script, agent, or pipeline). "
+            "Run: ./scripts/hpc.sh --action store-credentials"
+        )
+
+    get_portal = read_password or getpass.getpass
+    get_totp = read_secret or getpass.getpass
+    portal_password = get_portal("Portal password: ")
+    if not portal_password:
+        raise PasswordEmptyError("portal password cannot be empty")
+
+    totp_secret = get_totp("TOTP seed (base32 or otpauth:// URL): ")
+    if not totp_secret.strip():
+        raise TotpSeedMissingError(
+            "TOTP seed cannot be empty; {0}".format(STORE_CREDENTIALS_HINT)
+        )
+
+    module.store_portal_password(portal_password)
+    module.store_totp_seed(totp_secret)
 
 
 def load_credentials_module(
@@ -279,6 +365,26 @@ def load_credentials_module(
     return CredentialsModule(cred_cfg, store)
 
 
+def _cmd_store_credentials(_args: argparse.Namespace) -> int:
+    module = load_credentials_module()
+    try:
+        store_credentials(module)
+    except NonInteractiveError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    except (PasswordEmptyError, TotpSeedMissingError, TotpSeedInvalidError) as exc:
+        print("ERROR: {0}".format(exc), file=sys.stderr)
+        return 1
+    except RuntimeError as exc:
+        print("ERROR: {0}".format(exc), file=sys.stderr)
+        return 1
+
+    print("Credentials stored.")
+    for line in module.format_doctor_lines():
+        print(line)
+    return 0
+
+
 def _cmd_doctor(_args: argparse.Namespace) -> int:
     module = load_credentials_module()
     for line in module.format_doctor_lines():
@@ -292,6 +398,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     doctor_p = sub.add_parser("doctor")
     doctor_p.set_defaults(func=_cmd_doctor)
+
+    store_p = sub.add_parser("store-credentials")
+    store_p.set_defaults(func=_cmd_store_credentials)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

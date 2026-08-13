@@ -285,7 +285,8 @@ class RealSshBackend:
         )
         if not credentials.password_is_configured():
             raise RuntimeError(
-                "portal password not configured; run hpc_wsl.ps1 -Action set-password on Windows"
+                "portal password not configured; "
+                + hpc_credentials_lib.STORE_CREDENTIALS_HINT
             )
         env = os.environ.copy()
         env["HPC_CONTROL_DIR"] = self._config.control_dir

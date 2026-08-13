@@ -103,8 +103,8 @@ def main() -> int:
         write_status(b"[HPC] TOTP auto-fill enabled\r\n")
     elif not sys.stdin.isatty():
         raise SystemExit(
-            "No TOTP seed and stdin is not a TTY; cannot prompt for OTP. "
-            "Store a seed at ~/.local/share/AI_HPC/totp_seed (mode 600)."
+            "No TOTP seed configured; "
+            + hpc_credentials_lib.STORE_CREDENTIALS_HINT
         )
 
     command = ["ssh", *kernel.option_vector, "-MNf", args.spec]

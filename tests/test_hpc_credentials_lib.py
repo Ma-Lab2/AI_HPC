@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Callable
@@ -21,16 +22,26 @@ class FakePasswordStore:
     def __init__(self, *, configured: bool, password: str = "") -> None:
         self._configured = configured
         self._password = password
+        self.stored_passwords: list[str] = []
 
     def is_configured(self) -> bool:
         return self._configured
 
     def retrieve(self) -> str:
         if not self._configured:
-            raise cred.PasswordMissingError("portal password not configured")
+            raise cred.PasswordMissingError(
+                "portal password not configured; {0}".format(cred.STORE_CREDENTIALS_HINT)
+            )
         if not self._password:
             raise cred.PasswordEmptyError("portal password is empty")
         return self._password
+
+    def store(self, password: str) -> None:
+        if not password:
+            raise cred.PasswordEmptyError("portal password is empty")
+        self.stored_passwords.append(password)
+        self._configured = True
+        self._password = password
 
 
 def _module(
@@ -178,6 +189,89 @@ class TotpGenerateTests(unittest.TestCase):
         )
         with self.assertRaises(cred.TotpSeedInvalidError):
             module.generate_totp_code()
+
+
+class StoreCredentialsTests(unittest.TestCase):
+    def test_store_credentials_writes_password_and_seed(self) -> None:
+        store = FakePasswordStore(configured=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            seed_path = Path(tmp) / "totp_seed"
+            module = cred.CredentialsModule(
+                cred.CredentialsConfig(
+                    seed_file=seed_path,
+                    powershell_exe="/bin/false",
+                ),
+                store,
+            )
+
+            cred.store_credentials(
+                module,
+                is_interactive=lambda: True,
+                read_password=lambda _prompt: "portal-secret",
+                read_secret=lambda _prompt: RFC6238_SECRET,
+            )
+
+            self.assertEqual(store.stored_passwords, ["portal-secret"])
+            self.assertTrue(module.password_is_configured())
+            self.assertEqual(module.totp_seed_status(), cred.TotpSeedStatus.VALID)
+            self.assertTrue(seed_path.is_file())
+
+    def test_store_credentials_rejects_non_tty(self) -> None:
+        module = _module(FakePasswordStore(configured=False), seed=None)
+        with self.assertRaises(cred.NonInteractiveError):
+            cred.store_credentials(
+                module,
+                is_interactive=lambda: False,
+                read_password=lambda _prompt: "x",
+                read_secret=lambda _prompt: RFC6238_SECRET,
+            )
+
+    def test_store_credentials_rejects_empty_password(self) -> None:
+        module = _module(FakePasswordStore(configured=False), seed=None)
+        with self.assertRaises(cred.PasswordEmptyError):
+            cred.store_credentials(
+                module,
+                is_interactive=lambda: True,
+                read_password=lambda _prompt: "",
+                read_secret=lambda _prompt: RFC6238_SECRET,
+            )
+
+    def test_store_credentials_doctor_lines_after_store(self) -> None:
+        store = FakePasswordStore(configured=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            seed_path = Path(tmp) / "totp_seed"
+            module = cred.CredentialsModule(
+                cred.CredentialsConfig(
+                    seed_file=seed_path,
+                    powershell_exe="/bin/false",
+                ),
+                store,
+            )
+            cred.store_credentials(
+                module,
+                is_interactive=lambda: True,
+                read_password=lambda _prompt: "portal-secret",
+                read_secret=lambda _prompt: RFC6238_SECRET,
+            )
+            lines = module.format_doctor_lines()
+            joined = "\n".join(lines)
+            self.assertIn("DPAPI password: configured", joined)
+            self.assertIn("TOTP seed: ok", joined)
+
+    def test_missing_seed_message_points_to_store_credentials(self) -> None:
+        module = _module(
+            FakePasswordStore(configured=True, password="x"),
+            seed=None,
+        )
+        with self.assertRaises(cred.TotpSeedMissingError) as ctx:
+            module.generate_totp_code()
+        self.assertIn("store-credentials", str(ctx.exception))
+
+    def test_missing_password_message_points_to_store_credentials(self) -> None:
+        module = _module(FakePasswordStore(configured=False), seed=None)
+        with self.assertRaises(cred.PasswordMissingError) as ctx:
+            module.retrieve_portal_password()
+        self.assertIn("store-credentials", str(ctx.exception))
 
 
 class DoctorLinesTests(unittest.TestCase):

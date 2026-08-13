@@ -26,9 +26,11 @@ WAIT_MAX_SEC=300
 
 usage() {
   cat <<'EOF'
-Usage: hpc.sh --cluster wm1|wmsk1|wm2 --action <name> [options]
+Usage: hpc.sh --action <name> [options]
+       hpc.sh --cluster wm1|wmsk1|wm2 --action <name> [options]
 
 Actions:
+  store-credentials      save portal password + TOTP seed (no --cluster)
   ensure-session, session-status, close-session, check-session, doctor
   upload, download, transfer-apply, run, quota, quota-json
   repair-routes, repair-routes-elevated
@@ -76,15 +78,25 @@ done
 [[ -n "$ACTION" ]] || { usage; die "--action is required"; }
 
 case "$ACTION" in
-  doctor|ensure-session|session-status|close-session|upload|download|transfer-apply|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session) ;;
+  doctor|ensure-session|session-status|close-session|upload|download|transfer-apply|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session|store-credentials) ;;
   connect)
     die "Action 'connect' is deprecated. Use: ./scripts/hpc.sh --cluster $CLUSTER --action ensure-session"
     ;;
   set-password|password-status|clear-password)
-    die "Action '$ACTION' stays on Windows (DPAPI). Use hpc_wsl.ps1."
+    die "Action '$ACTION' is an internal DPAPI adapter. Use: ./scripts/hpc.sh --action store-credentials"
     ;;
   *) die "unsupported action: $ACTION" ;;
 esac
+
+if [[ "$ACTION" == "store-credentials" ]]; then
+  mkdir -p "$STATE_DIR"
+  chmod 700 "$STATE_DIR" 2>/dev/null || true
+  credentials_lib() {
+    HPC_TOTP_SEED_FILE="$TOTP_SEED_FILE" python3 "${SCRIPT_DIR}/hpc_credentials_lib.py" "$@"
+  }
+  credentials_lib store-credentials || die "store-credentials failed"
+  exit 0
+fi
 
 [[ -n "$CLUSTER" ]] || die "--cluster is required for action '$ACTION'"
 case "$CLUSTER" in wm1|wmsk1|wm2) ;; *) die "invalid cluster: $CLUSTER" ;; esac
@@ -136,10 +148,6 @@ chmod 700 "$STATE_DIR" 2>/dev/null || true
 POWERSHELL_EXE="${HPC_POWERSHELL_EXE:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}"
 
 resolve_win_root() {
-  if [[ -n "${AI_HPC_WIN_ROOT:-}" ]]; then
-    printf '%s\n' "$AI_HPC_WIN_ROOT"
-    return
-  fi
   wslpath -w "$REPO_ROOT"
 }
 
