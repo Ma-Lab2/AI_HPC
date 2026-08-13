@@ -4,16 +4,82 @@ Domain glossary for AI_HPC. Terms here are the project's ubiquitous language.
 
 ## Glossary
 
+### 共享连接层
+本仓在小组内的定位：成员各自克隆，只负责到三集群的连接。不是工作面。
+_Avoid_: 工作仓；算例仓；把本仓当日常打开的 Cursor 主根来做科学工作。
+
+### 工作面
+成员日常打开的求解器或工作仓。本地 AI 在工作面里调用本仓。
+_Avoid_: 在本仓里放算例；把科学工作做进 AI_HPC。
+
+### 外仓
+某一成员的工作面仓。它调用本仓；本仓不引用外仓路径。本规格不改外仓。
+_Avoid_: 把外仓路径写进本仓；本仓内嵌某个成员的算例；在本图里改 SMILEI 等外仓。
+
+### 成员
+克隆本仓、并持有自己一套门户凭据的人。凭据不在成员之间共享。
+_Avoid_: 共用账号；把成员理解成只是 git 协作者。
+
+### 成员运行面
+本规格覆盖的机器形态：Windows + WSL，校园 VPN 在 Windows。
+_Avoid_: Linux 桌面；纯 Windows；无 WSL。
+
+### 单仓根
+成员只维护一棵 WSL 工作树。公开只认 `AI_HPC_ROOT`。Windows 残留（DPAPI 写入、提权修路）不要求第二棵树，也不把整仓放到 Windows 盘。
+_Avoid_: Windows 副本；`AI_HPC_WIN_ROOT`；外仓 `ai_hpc_win_root`；为 UAC 再克隆一份。
+
+### 首次清单
+成员已有 WSL 单仓根之后、进入日常零输入之前，必须由人做完的有限步骤：至少一个集群的集群配置、一步两次 CLI 存凭据、校园 VPN、一次 UAC 修路、外仓指针、用户级安装 Agent 说明书。
+_Avoid_: 把克隆或「设 `AI_HPC_ROOT`」写成清单条目；缩成只填账号、密码、TOTP；三个集群都配齐才算完成；设 `AI_HPC_WIN_ROOT` 或维护 Windows 副本；打开 `hpc_wsl.ps1`；把密码与 TOTP 拆成两条命令；让 agent 对话框代收秘密；说明书只留仓内；把 watchdog 或学残留入口塞进最小清单。
+
+### 日常零输入
+首次清单完成后，门户密码与 TOTP 不再由人输入；工作面里的本地 AI 在需要时自行建连、传输、交作业。校园 VPN 过期仍要人重连，不属本仓能自动完成。
+_Avoid_: 承诺 VPN 与 UAC 也无人干预；把缺首次清单当成日常失败。
+
+### 外仓指针
+外仓里指向该成员本仓克隆的本地配置（不入库）。程序经此找到本仓，再调 WSL 入口。只指向单仓根的 WSL 路径。
+_Avoid_: 把本仓绝对路径提交进外仓 git；本仓 submodule；本仓 pip 包；再备一份 `ai_hpc_win_root`。
+
+### 薄封装
+外仓里的一小段程序：读外仓指针，用子进程调本仓 `hpc.sh`。本仓不提供库；外仓不 `import` 本仓。配额闸、campaign、算例根仍留在外仓。
+_Avoid_: SDK；pip 包；submodule；把本仓代码当库来 import。
+
+### 同一发布形式
+发布给小组的就是去秘密后的同一仓。成员克隆后做首次清单，工作面用同一套外仓指针调用。不是第二份「小组版」。
+_Avoid_: 作者本地一套、发布另做一套；为成员重写调用方式。
+
+### 发布落点
+先作为个人 GitHub 私有仓。小组名单未定，不在本规格内建组织或拉人。
+_Avoid_: 等小组定了再写规格；一开始 Public；本规格里创建 GitHub Organization。
+
+### 交接规格
+本图目的地那份给下一手的文档：汇编已决后可单独拿走，再去改现行默认和写 Agent 说明书。不是成员克隆后读的 README，不是消费者契约，不是 ADR。
+_Avoid_: 把规格当成使用手册；把契约或 ADR 当交接规格；在图内把规格写进 `docs/`。
+
+### 调用方式
+已冻结：外仓指针找到本仓，薄封装或 Agent 说明书按需调 WSL 入口。日常人在工作面，不打开本仓。
+_Avoid_: 为「更自动」改成 SDK、submodule 或在本仓开科学会话。
+
+### 现行默认
+架构审已锁哪些写入规格去改（单仓根、残留入口、凭据人机面、首次清单不可约项）。代码尚未改；不推翻调用方式。
+_Avoid_: 把现行默认当成不可改的最优；把架构审当成推倒谁调谁；把尚未落地的规格改动当成代码已变。
+
+### Agent 说明书
+本仓内一份给任意本地 agent 的说明书（`SKILL.md`）。技能名 `hpc`，仓内 `.agents/skills/hpc/`。教工作面里的 AI 按调用方式使用本仓。只规定首次清单完成后的日常；不带着做人做的那六步。不绑某一编辑器。仓内提交不够：工作面不扫本仓，须经首次清单链到 `~/.agents/skills/hpc`（或该产品等价路径）才会被发现。
+_Avoid_: Cursor 专用 Skill；为每个 AI 产品各写一份；把说明书做成第二个仓；指望打开工作面就自动读到本仓里的 `SKILL.md`；把首次清单写进说明书当正向步骤。
+
 ### WSL 入口 (`hpc.sh`)
 外仓与 agent 调用连接层的**唯一推荐接口**。日常会话、传输、远端命令、配额均经此入口。
 
 ### 传输清单应用 (`transfer-apply`)
-校验外仓 `hpc_transfer.toml`（`hpc_transfer.v1`），规划本地/远端路径对，再复用 `upload`/`download` 传输。**仅**经 WSL `hpc.sh`。`--phase` 默认 `upload`；stage-keyed `download_default` 时 download 须 `--stage`。v1 拒绝 glob 模式与 `download_optional`。Windows `hpc_wsl.ps1` 误调时 **软拒绝**（同 quota 策略）。
+校验外仓 `hpc_transfer.toml`（`hpc_transfer.v1`），规划本地/远端路径对，再复用 `upload`/`download` 传输。**仅**经 WSL `hpc.sh`。`--phase` 默认 `upload`；stage-keyed `download_default` 时 download 须 `--stage`。v1 拒绝 glob 模式与 `download_optional`。Windows 残留入口不接受该 action 名。
 
 ### 配额 JSON (`quota-json`)
 在 login 节点执行集群 `quota_tool` 后，将原始输出解析成固定 schema 的 JSON（stdout 仅 JSON）。供外仓 preflight 消费。
 
-**决策（2026-08-12）：** `quota` / `quota-json` **仅**经 WSL 入口暴露。Windows `hpc_wsl.ps1` 不再提供这两项；解析只保留 `scripts/hpc_quota_lib.py`。误调 Windows 时 **软拒绝**（接受 action 名，再 `throw` 指向 `hpc.sh`），而非从 ValidateSet 直接剔除。#2 同步为 `convert_to_quota_json` 增加夹具单测（GPFS / Lustre / `parse_failed`）；夹具用**手写最小样例**（锁解析契约；现网兼容另用真机 `quota-json`）。同一切片内更新文档，去掉 Windows 配额调用示例。单测用 **stdlib `unittest`**（`python -m unittest`）。
+**决策（2026-08-12）：** `quota` / `quota-json` **仅**经 WSL 入口暴露。解析只保留 `scripts/hpc_quota_lib.py`。#2 同步为 `convert_to_quota_json` 增加夹具单测（GPFS / Lustre / `parse_failed`）；夹具用**手写最小样例**（锁解析契约；现网兼容另用真机 `quota-json`）。同一切片内更新文档，去掉 Windows 配额调用示例。单测用 **stdlib `unittest`**（`python -m unittest`）。
+
+**决策（2026-08-13，架构审）：** Windows 残留入口 ValidateSet 硬删作业/配额/过期会话等遗留 action 名（含 `quota` / `quota-json` / `transfer-apply`），不再软拒绝。公开只留密码三件与修路两件。「配额只走 WSL」不变。
 
 ### 配额解析状态
 `quota-json` 的 `status` 取值：
@@ -22,9 +88,12 @@ Domain glossary for AI_HPC. Terms here are the project's ubiquitous language.
 - `failed` — 远端命令未成功（由 `hpc.sh` 组 JSON，不经解析器）
 
 ### Windows 残留入口 (`hpc_wsl.ps1`)
-过渡期遗留。彻底整改目标下，最终只保留本机无法在 WSL 完成的能力（例如 DPAPI 密码、提权修路由）。不作为超算作业/配额的调用面。
+过渡期遗留。彻底整改目标下，最终只保留本机无法在 WSL 完成的能力（DPAPI 密码写入、提权修路由）。不作为超算作业/配额的调用面。不是第二棵仓树。
+_Avoid_: 把残留入口当日常调用方式；为迁就 `-File` 把整仓放到 Windows 盘；Windows 副本。
 
-**决策（2026-08-12，#1 grill）：** Windows OTP 弹窗路径 **立刻删除**（`open-session-popup`、`hpc_otp_session_window.ps1` 及 launcher）。`ensure-session` **只委托** WSL `hpc.sh`（TOTP 自动或交互手输）。无种子不回退 popup。S5 等矩阵不再依赖 `otp_popup_count`；VPN 热恢复验收改为走 WSL `ensure-session`。同名会话能力（`session-status` / `close-session` / `check-session`）同样委托 `hpc.sh`。`connect` / `open-session` / `open-session-host` / `probe-session` 删除或软拒绝（`connect` 指向 `ensure-session`）。PowerShell 会话实现（`hpc_session_lib.ps1` 中的 ready/ensure/open）删除，不留第二套语义。
+**决策（2026-08-13，架构审）：** 残留公开 interface 只留 `set-password` / `password-status` / `clear-password` / `repair-routes` / `repair-routes-elevated`。其余 action 名从 ValidateSet 硬删。文档、契约、smoke、稳定性矩阵改走 `hpc.sh`；首次提权修路也走 `hpc.sh --action repair-routes-elevated`（内部再调残留）。
+
+**决策（2026-08-12，#1 grill）：** Windows OTP 弹窗路径 **立刻删除**（`open-session-popup`、`hpc_otp_session_window.ps1` 及 launcher）。会话相关 action 名从残留 ValidateSet **硬删**；日常与验收只走 WSL `hpc.sh`（TOTP 自动或交互手输）。无种子不回退 popup。S5 等矩阵不再依赖 `otp_popup_count`；VPN 热恢复验收走 WSL `ensure-session`。PowerShell 会话实现（`hpc_session_lib.ps1` 中的 ready/ensure/open）删除，不留第二套语义。
 
 ### SSH 会话就绪（Readiness）
 对 **Data** 与 **Login** 各自判定。单一契约：`healthy` = ControlMaster 存活且 remote probe 通过；`stale` = ControlMaster 在但 probe 失败；`missing` = 无可用 ControlMaster。probe 通过 = ssh 退出 0 **且 stdout**（不含 stderr）同时含约定 marker 与 hostname token。`ensure` 仅在非 `healthy` 时重建该侧。网络路径（banner / VPN）不并入会话就绪。CLI `ensure-session` / watchdog 成功条件是 **Data 与 Login 都 healthy**；`transport_ssh` / `transport_scp` 只 ensure **本次用到的那一侧**。公开建连动词只留 `ensure-session`。
@@ -54,7 +123,7 @@ _Avoid_: 在 action 里旁路调用 `ssh`；在会话库 / 建连助手 / bash �
 
 **决策（2026-08-13，#1 grill）：** 网络与会话拆开（**A**）：会话库不管 banner/修路；`hpc.sh` 的 `ensure-session` / transport 重试先 `ensure_network` 再调会话库。
 
-**决策（2026-08-13，#1 grill）：** 公开建连动词只留 `ensure-session`。`connect` 废弃（软拒绝并指向 `ensure-session`）；smoke / 稳定性矩阵改调 `ensure-session`。不保留同能力双入口。
+**决策（2026-08-13，#1 grill）：** 公开建连动词只留 WSL `ensure-session`。`connect` 在 `hpc.sh` 软拒绝并指向 `ensure-session`；残留入口不再接受会话 action 名。smoke / 稳定性矩阵经 `hpc.sh`。
 
 **决策（2026-08-13，#1 grill）：** 消费者切流取 **A**：同一切片抽出会话库并切完 doctor / transport / Windows 委托与删除；不留 bash/Python 双 ready 过渡。watchdog 与 transfer-apply 保持现有调用方式（CLI / transport），内部改走新接缝。
 
@@ -100,8 +169,10 @@ _Avoid_: 以 TCP:22 通充当路径通；把 banner 并进 `healthy`/`stale`/`mi
 _Avoid_: 把 Windows 修路内部 Action 当作对外原因；只报 unreachable 不分类。
 
 ### 凭据模块
-连接层中取出门户密码与 TOTP 的权威。在 WSL 侧执行取出：密码经 Windows 解密 adapter；TOTP 码在验证码提示出现时生成（含窗口边界等待）。会话模块决定何时建连；只有建连助手向本模块要门户密码明文和 TOTP 码。会话可用「密码是否已配置」做快失败，不取出口令。Windows 残留入口仍负责 DPAPI **写入**（set/status/clear），不提供取密 CLI。doctor 只问配置是否有效，不拿明文。种子明文不对外。不经 `HPC_SSH_PASSWORD` / `HPC_SSH_OTP` 搬运。不是会话就绪，也不是 OpenSSH 控制面或网络路径。
-_Avoid_: 把本模块并进会话模块或建连助手；本切片把建连、就绪或 UAC 收进本模块；在会话库或 bash 再写一份取出；公开 Windows get-password；把门户密码迁到 WSL；两边各留一套取出；在 ssh 启动前预生成 TOTP 码；对外交出 TOTP 种子；会话模块读取或转发门户密码明文；用环境变量在进程间传密码。
+连接层中取出与首次写入门户密码、TOTP 的权威。在 WSL 侧执行取出与人机写入：密码经 Windows DPAPI adapter；TOTP 码在验证码提示出现时生成（含窗口边界等待）。会话模块决定何时建连；只有建连助手向本模块要门户密码明文和 TOTP 码。会话可用「密码是否已配置」做快失败，不取出口令。Windows 残留入口仍做 DPAPI 写入实现（内部 set/status/clear），不提供取密 CLI，也不是成员要学的存密码入口。doctor 只问配置是否有效，不拿明文。种子明文不对外。不经 `HPC_SSH_PASSWORD` / `HPC_SSH_OTP` 搬运。不是会话就绪，也不是 OpenSSH 控制面或网络路径。
+_Avoid_: 把本模块并进会话模块或建连助手；本切片把建连、就绪或 UAC 收进本模块；在会话库或 bash 再写一份取出；公开 Windows get-password；把门户密码迁到 WSL；两边各留一套取出；在 ssh 启动前预生成 TOTP 码；对外交出 TOTP 种子；会话模块读取或转发门户密码明文；用环境变量在进程间传密码；首次存密码要求人打开 `hpc_wsl.ps1`。
+
+**决策（2026-08-13，架构审）：** 人机写入收进凭据模块：WSL **一步两次 CLI 提示**（门户密码、TOTP 种子），不进 argv、不经 agent 对话框、不弹 OTP 窗。DPAPI 存储不迁 WSL。残留 set/status/clear 改为内部 adapter。不重开「密码迁 WSL」或「凭据并进会话」。
 
 **决策（2026-08-13，#5 grill）：** 凭据 vs 会话/助手取 **A**：独立薄模块。会话继续独占就绪；建连助手继续填 PTY；Windows 继续独占 DPAPI 写入。
 
@@ -117,7 +188,7 @@ _Avoid_: 把本模块并进会话模块或建连助手；本切片把建连、�
 
 ### 门户密码
 SSH 建连时填给校园门户的口令。由凭据模块取出，且仅建连助手在填写提示时获取。写入仍只在 Windows DPAPI。不是 TOTP。
-_Avoid_: 把门户密码存进 WSL；把 set-password 做成 WSL action；把密码和 TOTP 种子当成同一种秘密；会话模块持有或转发明文。
+_Avoid_: 把门户密码存进 WSL；在 WSL 重实现 DPAPI；把密码和 TOTP 种子当成同一种秘密或同一份文件；会话模块持有或转发明文；首次存密码要求人打开 `hpc_wsl.ps1`。
 
 ### TOTP 种子
 生一次性验证码用的本地秘密。存在 WSL；由凭据模块确认有效并用来生码。种子本身不发给 SSH，也不交给会话或建连助手。
@@ -128,4 +199,4 @@ _Avoid_: 把种子当口令放进环境变量；把种子和门户密码合成�
 _Avoid_: 在启动 ssh 之前生成并传递；把码和门户密码一次性打包给会话。
 
 ### 集群配置 (`hpc_ai_config.v1`)
-每集群一份 JSON：`configs/hpc_ai_config.<cluster>.json`（本地、gitignore）。仓库提交 `*.example.json` 无 PII 模板 + `schemas/hpc_ai_config.v1.json`。加载/校验 seam：`scripts/hpc_config_lib.py` 的 `load_config` / `resolve_config_path`；CLI：`validate_config.py`。路径只认 `AI_HPC_ROOT` / `AI_HPC_WIN_ROOT`，禁止硬编码个人路径。
+每集群一份 JSON：`configs/hpc_ai_config.<cluster>.json`（本地、gitignore）。仓库提交 `*.example.json` 无 PII 模板 + `schemas/hpc_ai_config.v1.json`。加载/校验 seam：`scripts/hpc_config_lib.py` 的 `load_config` / `resolve_config_path`；CLI：`validate_config.py`。路径只认单仓根（`AI_HPC_ROOT`），禁止硬编码个人路径。

@@ -2,9 +2,41 @@
 Set-StrictMode -Version 2.0
 
 $script:MeasureRepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$script:MeasureHarness = Join-Path $script:MeasureRepoRoot "scripts\hpc_wsl.ps1"
 $script:MeasureResultsDir = Join-Path $script:MeasureRepoRoot "tests\connection_stability\results"
 $script:MeasureWslTimingPath = "~/.local/share/AI_HPC/otp_timing.json"
+
+function Quote-Bash {
+    param([Parameter(Mandatory = $true)][string]$Value)
+    $sq = [string][char]39
+    $dq = [string][char]34
+    $replacement = $sq + $dq + $sq + $dq + $sq
+    return $sq + $Value.Replace($sq, $replacement) + $sq
+}
+
+function Convert-ToWslPath {
+    param([Parameter(Mandatory = $true)][string]$WindowsPath)
+    if ($WindowsPath -match "^/mnt/[a-z]/") {
+        return $WindowsPath
+    }
+    $fullPath = [IO.Path]::GetFullPath($WindowsPath)
+    if ($fullPath -notmatch "^([A-Za-z]):\\(.*)$") {
+        throw "Only drive-letter Windows paths are supported for WSL conversion: $WindowsPath"
+    }
+    $drive = $Matches[1].ToLowerInvariant()
+    $relative = $Matches[2].Replace("\", "/")
+    return "/mnt/$drive/$relative"
+}
+
+function Resolve-WslRepoRoot {
+    if (-not [string]::IsNullOrWhiteSpace($env:AI_HPC_ROOT)) {
+        return $env:AI_HPC_ROOT
+    }
+    $wslPath = wsl.exe -- wslpath -u $script:MeasureRepoRoot 2>$null
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($wslPath)) {
+        return $wslPath.Trim()
+    }
+    throw "Set AI_HPC_ROOT to the WSL path of this repo, or run from a WSL-accessible Windows checkout."
+}
 
 function Initialize-StabilityRun {
     if (-not (Test-Path -LiteralPath $script:MeasureResultsDir)) {
@@ -22,16 +54,30 @@ function Invoke-HpcHarness {
         [Parameter(Mandatory = $true)][string]$Cluster,
         [hashtable]$Extra = @{}
     )
-    $args = @{
-        Action  = $Action
-        Cluster = $Cluster
+    $root = Resolve-WslRepoRoot
+    $parts = @(
+        "cd", (Quote-Bash $root), "&&",
+        "./scripts/hpc.sh",
+        "--cluster", (Quote-Bash $Cluster),
+        "--action", (Quote-Bash $Action)
+    )
+    foreach ($key in ($Extra.Keys | Sort-Object)) {
+        $value = [string]$Extra[$key]
+        if ([string]::IsNullOrWhiteSpace($value)) {
+            continue
+        }
+        if ($key -eq "local_path") {
+            $value = Convert-ToWslPath -WindowsPath $value
+        }
+        $flag = "--{0}" -f ($key -replace '_', '-')
+        $parts += $flag
+        $parts += (Quote-Bash $value)
     }
-    foreach ($key in $Extra.Keys) {
-        $args[$key] = $Extra[$key]
-    }
-    $output = & $script:MeasureHarness @args 2>&1 | Out-String
+    $command = ($parts -join " ")
+    Write-Host ("+ wsl bash -lc {0}" -f $command) -ForegroundColor DarkGray
+    $output = wsl.exe -- bash -lc $command 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) {
-        throw "hpc_wsl.ps1 -Action $Action failed (exit $LASTEXITCODE):`n$output"
+        throw "hpc.sh --action $Action failed (exit $LASTEXITCODE):`n$output"
     }
     return $output
 }

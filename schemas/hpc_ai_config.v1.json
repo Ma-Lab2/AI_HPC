@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://local.ai_hpc/schemas/hpc_ai_config.v1.json",
   "title": "hpc_ai_config.v1",
-  "description": "Per-cluster connection config for AI_HPC (WSL hpc.sh / Windows hpc_wsl.ps1).",
+  "description": "Per-cluster connection config for AI_HPC (WSL hpc.sh).",
   "type": "object",
   "required": [
     "cluster",

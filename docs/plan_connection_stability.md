@@ -14,7 +14,7 @@
 | TOTP 零输入建会话 / watchdog 重建 | **已通过**（2026-08-07） |
 | S6 三集群 + `v0.1-stable` tag | **未跑**（可选后期门禁） |
 
-权威入口现为 WSL：`scripts/hpc.sh`。Windows `hpc_wsl.ps1` 留守密码管理与过渡。  
+权威入口现为 WSL：`scripts/hpc.sh`。Windows `hpc_wsl.ps1` 仅内部 DPAPI 与提权修路。  
 WSL 迁移归档：`pipeline/docs/plan_ai_hpc_wsl_migration_20260807.md`。
 
 ### 日常 smoke（WSL）
@@ -31,7 +31,6 @@ WSL 迁移归档：`pipeline/docs/plan_ai_hpc_wsl_migration_20260807.md`。
 
 1. **后期 full 门禁（S6）**：三集群矩阵通过后 `git tag v0.1-stable && git push --tags`
 2. **多集群 smoke**：wm1 / wmsk1（需要时再跑）
-3. **Windows 矩阵 S5 人工复验**：仅当仍依赖 `hpc_wsl.ps1` OTP 弹窗路径时（WSL Anycast 已验）
 
 | 指标 | 门槛 | 备注 |
 |------|------|------|

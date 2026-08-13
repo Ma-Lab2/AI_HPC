@@ -31,7 +31,7 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | `scripts/hpc_session_lib.py` | 会话就绪 / ensure / status / close |
 | `scripts/hpc_ssh_interactive.py` | PTY：keyboard-interactive 自动填答（凭据模块提供密码与 TOTP 码） |
 | `scripts/hpc_route_lib.ps1` | Windows 侧 banner / 修路由（偶发） |
-| `scripts/hpc_wsl.ps1` | Windows：DPAPI 密码、提权修路；会话 action 委托 WSL |
+| `scripts/hpc_wsl.ps1` | Windows 内部：DPAPI 密码写入、提权修路（由 `hpc.sh` 调用） |
 
 门户密码：`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`  
 TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
@@ -104,4 +104,4 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 ./scripts/hpc.sh --cluster wm2 --action run --host-role Data --remote-command hostname
 ```
 
-Windows 残留入口仅保留 DPAPI 密码与提权修路；会话相关 action 均委托 WSL `hpc.sh`。稳定性矩阵见 [`plan_connection_stability.md`](plan_connection_stability.md)。
+Windows 残留入口仅保留内部 DPAPI 密码写入与提权修路；日常会话、传输与配额均经 WSL `hpc.sh`。稳定性矩阵见 [`plan_connection_stability.md`](plan_connection_stability.md)。

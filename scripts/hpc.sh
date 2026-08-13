@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AI_HPC WSL-native CLI (D1–D8). Action names align with hpc_wsl.ps1.
+# AI_HPC WSL-native CLI (D1–D8). Daily actions; Windows residual entry is internal-only.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
