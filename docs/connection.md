@@ -3,7 +3,7 @@
 本文说明如何连上北大 HPC（`wm1` / `wmsk1` / `wm2`），以及开/关 VPN 时如何保持可达。
 
 **现行入口（WSL）：** `scripts/hpc.sh`  
-**过渡入口（Windows）：** `scripts/hpc_wsl.ps1`（密码 DPAPI、提权修路）
+**Windows 残留入口：** `scripts/hpc_wsl.ps1`（内部 DPAPI 适配器；公开修路走 `hpc.sh`）
 
 ---
 
@@ -61,7 +61,7 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 | Ivanti 在但 banner 失败 | `vpn_expired` — VPN 会话可能过期 |
 | 需 UAC 钉 `/32` | `needs_elevation` — 运行 `repair-routes-elevated` |
 
-写/删路由需管理员时走 `repair-routes-elevated`（UAC）；提权默认持久 `/32`。
+写/删路由需管理员时走 `repair-routes-elevated`（UAC）；提权默认持久 `/32`。UAC 前把 helper、`hpc_route_lib.ps1` 与当前集群配置拷到 `%LOCALAPPDATA%\AI_HPC\elevated_repair`；提权进程只读该暂存，不经 UNC 读 WSL 仓。
 
 ---
 

@@ -3,9 +3,8 @@
 北大 HPC 三集群（`wm1` / `wmsk1` / `wm2`）连接层：VPN/路由 → SSH 会话（密码 + TOTP）→ 传输 → 远端命令。
 
 **权威路径（WSL）：** 设置 `AI_HPC_ROOT` 指向本仓（见下方快速开始）。  
-**Windows 副本：** 设置 `AI_HPC_WIN_ROOT`（密码/修路脚本）；日常作业走 WSL `hpc.sh`。  
 **WSL 原生入口（推荐）：** `scripts/hpc.sh`  
-**Windows 入口（过渡）：** `scripts/hpc_wsl.ps1`（密码管理 / 提权修路）
+**Windows 残留入口：** `scripts/hpc_wsl.ps1`（内部 DPAPI 适配器；公开修路走 `hpc.sh`）
 
 外仓接入见 [`docs/consumer_contract.md`](docs/consumer_contract.md)。连接细节见 [`docs/connection.md`](docs/connection.md)。集群配置见 [`docs/config.md`](docs/config.md)。
 
@@ -25,9 +24,7 @@ python3 scripts/hpc_totp.py store 'YOUR_BASE32_OR_OTPAUTH_URL'
 # → ~/.local/share/AI_HPC/totp_seed (mode 600)
 
 # 2) 一次 UAC：持久化 /32 主机路由（Windows 管理员）
-export AI_HPC_WIN_ROOT='D:\path\to\AI_HPC'   # 你的 Windows 副本
-powershell.exe -NoProfile -File "$AI_HPC_WIN_ROOT/scripts/hpc_wsl.ps1" \
-  -Cluster wm2 -Action repair-routes-elevated
+./scripts/hpc.sh --cluster wm2 --action repair-routes-elevated
 
 # 3) 日常
 ./scripts/hpc.sh --cluster wm2 --action doctor
@@ -40,16 +37,15 @@ powershell.exe -NoProfile -File "$AI_HPC_WIN_ROOT/scripts/hpc_wsl.ps1" \
 # linger（登出后 timer 仍跑）：sudo loginctl enable-linger "$USER"
 ```
 
-密码仍用 Windows DPAPI（`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`）；建会话时经 `powershell.exe` 解密。修路由仍走 Windows `hpc_route_lib.ps1`。VPN 留在 Windows（设计如此，非未完成迁移）。
+密码仍用 Windows DPAPI（`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`）；建会话时经 `powershell.exe` 解密。提权修路先把 helper、路由库与当前集群配置暂存到 `%LOCALAPPDATA%\AI_HPC\elevated_repair`，UAC 进程不经 UNC 读仓。VPN 留在 Windows（设计如此，非未完成迁移）。
 
-## Windows 入口（过渡）
+## Windows 残留入口
 
-仅用于密码 CRUD / 提权修路；日常作业勿再从 Windows 仓提交。
+仅内部 DPAPI 适配器；公开修路与日常作业走 WSL `hpc.sh`。
 
 ```powershell
-cd $env:AI_HPC_WIN_ROOT   # 例如 D:\path\to\AI_HPC
+# 仅当 store-credentials 不可用时（不推荐）
 .\scripts\hpc_wsl.ps1 -Action set-password
-.\scripts\hpc_wsl.ps1 -Cluster wm2 -Action ensure-session   # 委托 WSL hpc.sh
 ```
 
 ## 传输原语

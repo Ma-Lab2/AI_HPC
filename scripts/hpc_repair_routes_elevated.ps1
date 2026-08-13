@@ -1,6 +1,6 @@
 #requires -Version 5.1
-# Run elevated (UAC) to repair WM2 HPC host routes using SSH-banner readiness.
-# Called from hpc_wsl.ps1 -Action repair-routes-elevated.
+# Run elevated (UAC) to repair HPC host routes using SSH-banner readiness.
+# Staged under %LOCALAPPDATA%\AI_HPC\elevated_repair before UAC; do not read the repo via UNC.
 param(
     [string]$Config,
 

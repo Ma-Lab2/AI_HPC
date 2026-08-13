@@ -39,6 +39,5 @@ python3 scripts/validate_config.py configs/hpc_ai_config.wm2.json
 | 变量 | 用途 |
 | --- | --- |
 | `AI_HPC_ROOT` | WSL 仓根（外仓 / 文档推荐） |
-| `AI_HPC_WIN_ROOT` | Windows 副本根（`hpc.sh` 调 `powershell.exe` 修路时） |
 
-勿在脚本中硬编码 `/home/chr/...` 或 `D:\code\...`；以环境变量或脚本相对路径为准。
+勿在脚本中硬编码 `/home/chr/...` 或 `D:\code\...`；以环境变量或脚本相对路径为准。`hpc.sh` 经 `wslpath` 调 Windows 残留入口；提权修路不经第二份仓根。

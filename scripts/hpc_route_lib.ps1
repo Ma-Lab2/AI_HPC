@@ -876,25 +876,70 @@ function Show-HpcNetworkDiagnostics {
     }
 }
 
+function Get-HpcElevatedRepairStageDir {
+    return Join-Path $script:HpcCredentialDirectory "elevated_repair"
+}
+
+function Assert-HpcNativeWindowsPath {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($full -match '^\\\\') {
+        throw "Elevated repair requires a native Windows path, not UNC: $full"
+    }
+}
+
+function Stage-HpcElevatedRepairBundle {
+    param(
+        [Parameter(Mandatory = $true)][string]$ConfigPath,
+        [Parameter(Mandatory = $true)][string]$ScriptsSourceDir
+    )
+
+    $stageDir = Get-HpcElevatedRepairStageDir
+    New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+    Assert-HpcNativeWindowsPath -Path $stageDir
+
+    foreach ($name in @("hpc_repair_routes_elevated.ps1", "hpc_route_lib.ps1")) {
+        $src = Join-Path $ScriptsSourceDir $name
+        if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
+            throw "Cannot stage elevated repair bundle: missing $name at $src"
+        }
+        Copy-Item -LiteralPath $src -Destination (Join-Path $stageDir $name) -Force
+    }
+
+    if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
+        throw "Cannot stage elevated repair bundle: config not found: $ConfigPath"
+    }
+    $configLeaf = Split-Path -Leaf $ConfigPath
+    $stagedConfig = Join-Path $stageDir $configLeaf
+    Copy-Item -LiteralPath $ConfigPath -Destination $stagedConfig -Force
+
+    $helper = Join-Path $stageDir "hpc_repair_routes_elevated.ps1"
+    return @{
+        HelperPath = $helper
+        ConfigPath = $stagedConfig
+    }
+}
+
 function Invoke-HpcElevatedRouteRepair {
     param(
         [string]$ConfigPath,
         [switch]$Persistent
     )
 
-    $helper = Join-Path $PSScriptRoot "hpc_repair_routes_elevated.ps1"
-    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
-        throw "Elevated route helper not found: $helper"
-    }
     if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
         throw "ConfigPath is required for elevated route repair."
     }
+    $staged = Stage-HpcElevatedRepairBundle -ConfigPath $ConfigPath -ScriptsSourceDir $PSScriptRoot
     Write-Host "Requesting administrator approval to repair HPC host routes..." -ForegroundColor Yellow
     # Persistent /32s survive reboot/VPN flaps better than ephemeral ones.
     if (-not $PSBoundParameters.ContainsKey("Persistent")) {
         $Persistent = $true
     }
-    $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $helper, "-Config", $ConfigPath)
+    $argList = @(
+        "-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", $staged.HelperPath,
+        "-Config", $staged.ConfigPath
+    )
     if ($Persistent) {
         $argList += "-Persistent"
     }
@@ -960,7 +1005,7 @@ function Ensure-HpcNetworkPath {
         Write-Host ""
         if ($repair.NeedsElevation) {
             Write-Host "Route repair requires administrator. Run:" -ForegroundColor Yellow
-            Write-Host "  .\scripts\hpc_wsl.ps1 -Action repair-routes-elevated" -ForegroundColor Yellow
+            Write-Host "  ./scripts/hpc.sh --cluster <cluster> --action repair-routes-elevated" -ForegroundColor Yellow
         }
         Write-Host "Tip: some VPNs accept TCP:22 but reset SSH. The harness will try campus gateways first." -ForegroundColor Yellow
         foreach ($c in $repair.Candidates) {

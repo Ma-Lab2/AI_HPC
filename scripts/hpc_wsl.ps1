@@ -216,7 +216,7 @@ switch ($Action) {
         Show-HpcNetworkDiagnostics -RepairResult $repair
         if (-not $repair.Success) {
             if ($repair.NeedsElevation) {
-                throw "Route add needs administrator. Run: .\scripts\hpc_wsl.ps1 -Cluster $ClusterName -Action repair-routes-elevated"
+                throw "Route add needs administrator. Run: ./scripts/hpc.sh --cluster $ClusterName --action repair-routes-elevated"
             }
             throw "HPC route repair failed; SSH banner still unreachable on login/data."
         }

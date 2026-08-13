@@ -20,7 +20,7 @@ export AI_HPC_ROOT=/path/to/AI_HPC
 "$AI_HPC_ROOT/scripts/hpc.sh" --cluster wm2 --action ensure-session
 ```
 
-密码管理仍用 Windows：`hpc_wsl.ps1 -Action set-password`（需 `AI_HPC_WIN_ROOT`）。
+密码管理：`./scripts/hpc.sh --action store-credentials`（WSL 一步两次 CLI 提示；门户密码仍落 Windows DPAPI）。
 
 ---
 
@@ -62,17 +62,10 @@ export AI_HPC_ROOT=/path/to/AI_HPC
 "$AI_HPC_ROOT/scripts/hpc.sh" --cluster wm2 --action ensure-session
 ```
 
-```powershell
-# Windows（过渡 / 密码）
-$env:AI_HPC_WIN_ROOT = "D:\path\to\AI_HPC"
-& "$env:AI_HPC_WIN_ROOT\scripts\hpc_wsl.ps1" -Cluster wm2 -Action ensure-session
-```
-
 ### I2：各仓 `config/hpc.toml`
 
 ```toml
 ai_hpc_root = "/path/to/AI_HPC"   # WSL
-# ai_hpc_win_root = "D:/path/to/AI_HPC"  # Windows 过渡（修路/密码）
 default_cluster = "wm2"
 ```
 
@@ -88,7 +81,7 @@ default_cluster = "wm2"
 | `transfer-apply` | 按 `hpc_transfer.toml` 批量上传/下载（**仅** `hpc.sh` / WSL） |
 | `quota` / `quota-json` | 存储配额（**仅** `hpc.sh` / WSL） |
 | `close-session` | 关闭 ControlMaster |
-| `set-password` 等 | **仅** `hpc_wsl.ps1`（DPAPI） |
+| `set-password` 等 | 内部 DPAPI 适配器（公开存凭据走 `store-credentials`） |
 
 ### 传输清单（hpc_transfer.v1）
 
