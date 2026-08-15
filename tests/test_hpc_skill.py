@@ -63,6 +63,27 @@ class HpcSkillTests(unittest.TestCase):
         self.assertFalse(name.endswith("-"))
         self.assertNotIn("--", name)
 
+    def test_model_invoked_triggers(self) -> None:
+        self.assertEqual(self.frontmatter.get("name"), "hpc")
+        self.assertNotIn("disable-model-invocation", self.frontmatter)
+        description = self.frontmatter.get("description", "")
+        for trigger in ("建连", "传文件", "远端命令", "配额", "交作业"):
+            with self.subTest(trigger=trigger):
+                self.assertIn(trigger, description)
+        for skip in ("改代码", "画图", "写论文"):
+            with self.subTest(skip=skip):
+                self.assertIn(skip, description)
+        self.assertIn("不触发", description)
+
+    def test_only_one_skill(self) -> None:
+        skills_root = REPO_ROOT / ".agents" / "skills"
+        skill_dirs = sorted(
+            p.name
+            for p in skills_root.iterdir()
+            if p.is_dir() and (p / "SKILL.md").is_file()
+        )
+        self.assertEqual(skill_dirs, ["hpc"])
+
     def test_body_covers_daily_behaviors(self) -> None:
         self.assertIn("封装优先", self.body)
         self.assertIn("hpc.sh", self.body)
@@ -71,10 +92,24 @@ class HpcSkillTests(unittest.TestCase):
         self.assertIn("缺外仓指针", self.body)
         self.assertIn("工作面", self.body)
         self.assertIn("不要代做", self.body)
+        self.assertNotIn("清单六步", self.body)
+        self.assertNotIn("本仓", self.body)
+        self.assertIn("共享连接层", self.body)
         self.assertNotRegex(self.body, r"^\s*\d+\.\s+克隆")
 
     def test_body_does_not_maintain_action_table(self) -> None:
         self.assertIn("不维护 action", self.body)
+
+    def test_pointer_then_wrapper_then_wsl_entry(self) -> None:
+        pointer = self.body.find("读外仓指针")
+        thin_wrapper = self.body.find("封装优先")
+        direct = self.body.find("直调 WSL 入口")
+        self.assertNotEqual(pointer, -1)
+        self.assertNotEqual(thin_wrapper, -1)
+        self.assertNotEqual(direct, -1)
+        self.assertLess(pointer, thin_wrapper)
+        self.assertLess(thin_wrapper, direct)
+        self.assertIn("单仓根", self.body)
 
 
 if __name__ == "__main__":
