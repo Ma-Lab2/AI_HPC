@@ -68,6 +68,7 @@ class PasswordStore(Protocol):
 
 
 _PASSWORD_STORE_PS1 = SCRIPTS_DIR / "hpc_password_store.ps1"
+_STAGED_PASSWORD_STORE_NAME = "hpc_password_store.ps1"
 
 _DPAPI_STORE_PS_BODY = """
 $plain = [Console]::In.ReadToEnd()
@@ -75,14 +76,18 @@ if ([string]::IsNullOrEmpty($plain)) { Write-Error "empty password"; exit 1 }
 Set-HpcPortalPasswordPlain -PlainText $plain
 """.strip()
 
+_IS_CONFIGURED_PS = (
+    "$p = Join-Path (Join-Path $env:LOCALAPPDATA 'AI_HPC') 'hpc_password.dpapi'; "
+    "if (Test-Path -LiteralPath $p -PathType Leaf) { 'true' } else { 'false' }"
+)
 
-def _powershell_quote_path(path: Path) -> str:
+
+def _powershell_quote_path(path: Path | str) -> str:
     return "'" + str(path).replace("'", "''") + "'"
 
 
-def _dpapi_write_adapter_command(body: str) -> str:
-    lib = _powershell_quote_path(_PASSWORD_STORE_PS1)
-    return ". {0}; {1}".format(lib, body)
+def _dpapi_adapter_command(lib_ps: str, body: str) -> str:
+    return ". {0}; {1}".format(lib_ps, body)
 
 
 class DpapiPasswordStore:
@@ -96,6 +101,16 @@ class DpapiPasswordStore:
     ) -> None:
         self._powershell_exe = powershell_exe
         self._run = run or subprocess.run
+        self._staged_lib_ps: str | None = None
+
+    def _powershell_kwargs(self, *, capture: bool) -> dict[str, object]:
+        return {
+            "check": True,
+            "capture_output": capture,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
 
     def _powershell(self, command: str, *, capture: bool) -> subprocess.CompletedProcess[str]:
         if not Path(self._powershell_exe).exists():
@@ -104,19 +119,47 @@ class DpapiPasswordStore:
             )
         return self._run(
             [self._powershell_exe, "-NoProfile", "-Command", command],
-            check=True,
-            capture_output=capture,
-            text=True,
+            **self._powershell_kwargs(capture=capture),
         )
+
+    def _stage_password_store_ps1(self) -> str:
+        win_source = subprocess.run(
+            ["wslpath", "-w", str(_PASSWORD_STORE_PS1)],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        ).stdout.strip()
+        cmd = (
+            "$destDir = Join-Path $env:LOCALAPPDATA 'AI_HPC'; "
+            "New-Item -ItemType Directory -Path $destDir -Force | Out-Null; "
+            "$dest = Join-Path $destDir '{name}'; "
+            "Copy-Item -LiteralPath {src} -Destination $dest -Force; "
+            "$dest"
+        ).format(
+            name=_STAGED_PASSWORD_STORE_NAME,
+            src=_powershell_quote_path(win_source),
+        )
+        proc = self._powershell(cmd, capture=True)
+        staged = (proc.stdout or "").replace("\r", "").strip()
+        if not staged:
+            raise RuntimeError("failed to stage hpc_password_store.ps1")
+        return staged
+
+    def _staged_adapter_lib_ps(self) -> str:
+        if self._staged_lib_ps is None:
+            self._staged_lib_ps = _powershell_quote_path(
+                self._stage_password_store_ps1()
+            )
+        return self._staged_lib_ps
+
+    def _dpapi_command(self, body: str) -> str:
+        return _dpapi_adapter_command(self._staged_adapter_lib_ps(), body)
 
     def is_configured(self) -> bool:
         try:
-            proc = self._powershell(
-                _dpapi_write_adapter_command(
-                    "if (Test-HpcPortalPasswordConfigured) { 'true' } else { 'false' }"
-                ),
-                capture=True,
-            )
+            proc = self._powershell(_IS_CONFIGURED_PS, capture=True)
         except (RuntimeError, subprocess.CalledProcessError):
             return False
         return (proc.stdout or "").strip().lower() == "true"
@@ -128,7 +171,7 @@ class DpapiPasswordStore:
             )
         try:
             proc = self._powershell(
-                _dpapi_write_adapter_command("Get-HpcPortalPasswordPlain"),
+                self._dpapi_command("Get-HpcPortalPasswordPlain"),
                 capture=True,
             )
         except subprocess.CalledProcessError as exc:
@@ -153,11 +196,13 @@ class DpapiPasswordStore:
                     self._powershell_exe,
                     "-NoProfile",
                     "-Command",
-                    _dpapi_write_adapter_command(_DPAPI_STORE_PS_BODY),
+                    self._dpapi_command(_DPAPI_STORE_PS_BODY),
                 ],
                 check=True,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 input=password,
             )
         except subprocess.CalledProcessError as exc:

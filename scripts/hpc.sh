@@ -246,7 +246,7 @@ action_doctor() {
   getent hosts "$LOGIN_HOST" || true
   getent hosts "$DATA_HOST" || true
   echo ""
-  network_path_lib doctor || die "doctor: network banner probe failed"
+  network_path_lib doctor || log_dim "doctor: network banner probe failed"
   echo ""
   echo "Session status:"
   action_session_status

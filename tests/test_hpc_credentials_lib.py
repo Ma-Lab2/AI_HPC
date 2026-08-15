@@ -291,11 +291,15 @@ class DpapiPasswordStoreAdapterTests(unittest.TestCase):
         def fake_run(argv, **kwargs):
             command = argv[3]
             commands.append(command)
-            if "Test-HpcPortalPasswordConfigured" in command:
+            if "Test-Path -LiteralPath" in command and "hpc_password.dpapi" in command:
                 return subprocess.CompletedProcess(argv, 0, stdout="true\n", stderr="")
             if "Get-HpcPortalPasswordPlain" in command:
                 return subprocess.CompletedProcess(
                     argv, 0, stdout="portal-secret\n", stderr=""
+                )
+            if "Copy-Item" in command:
+                return subprocess.CompletedProcess(
+                    argv, 0, stdout="C:\\Users\\fake\\AppData\\Local\\AI_HPC\\hpc_password_store.ps1\n", stderr=""
                 )
             raise AssertionError("unexpected command: {0}".format(command))
 
@@ -307,11 +311,40 @@ class DpapiPasswordStoreAdapterTests(unittest.TestCase):
         finally:
             Path(ps_exe).unlink(missing_ok=True)
 
+        configured_cmds = [
+            c for c in commands if "hpc_password.dpapi" in c and "Test-Path" in c
+        ]
+        self.assertEqual(len(configured_cmds), 1)
+        self.assertNotIn("Test-HpcPortalPasswordConfigured", configured_cmds[0])
+
         retrieve_cmds = [c for c in commands if "Get-HpcPortalPasswordPlain" in c]
         self.assertEqual(len(retrieve_cmds), 1)
         retrieve_cmd = retrieve_cmds[0]
         self.assertIn("hpc_password_store.ps1", retrieve_cmd)
         self.assertNotIn("SecureStringToBSTR", retrieve_cmd)
+
+    def test_is_configured_uses_inline_test_path(self) -> None:
+        commands: list[str] = []
+
+        def fake_run(argv, **kwargs):
+            command = argv[3]
+            commands.append(command)
+            if "Test-Path -LiteralPath" in command:
+                return subprocess.CompletedProcess(argv, 0, stdout="true\n", stderr="")
+            raise AssertionError("unexpected command: {0}".format(command))
+
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            ps_exe = tmp.name
+        try:
+            store = cred.DpapiPasswordStore(ps_exe, run=fake_run)
+            self.assertTrue(store.is_configured())
+        finally:
+            Path(ps_exe).unlink(missing_ok=True)
+
+        self.assertEqual(len(commands), 1)
+        self.assertIn("hpc_password.dpapi", commands[0])
+        self.assertNotIn("Test-HpcPortalPasswordConfigured", commands[0])
+        self.assertNotIn("Copy-Item", commands[0])
 
     def test_credentials_lib_has_no_inline_decrypt_script(self) -> None:
         text = (SCRIPTS_DIR / "hpc_credentials_lib.py").read_text(encoding="utf-8")
