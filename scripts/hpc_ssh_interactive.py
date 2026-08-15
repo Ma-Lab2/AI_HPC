@@ -81,7 +81,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--spec", required=True)
     parser.add_argument("--host-label", default="")
-    parser.add_argument("--probe-host-token", default="")
     parser.add_argument(
         "--max-password-retries",
         type=int,
@@ -244,26 +243,17 @@ def main() -> int:
     if exit_code != 0:
         return exit_code
 
-    if args.probe_host_token:
-        write_status(b"[HPC] Running connection check...\r\n")
-        probe_ok = kernel.remote_probe(args.spec, args.probe_host_token)
-        if not probe_ok:
-            time.sleep(0.15)
-            probe_ok = kernel.remote_probe(args.spec, args.probe_host_token)
-        if not probe_ok:
-            return 1
-
-        ready_ms = int(time.time() * 1000)
-        host_ready_fields: dict[str, object] = {}
-        if args.host_label:
-            host_ready_fields["host"] = args.host_label
-        if otp_submitted_ms is not None:
-            host_ready_fields["o2_seconds"] = round(
-                max(0.0, (ready_ms - otp_submitted_ms) / 1000.0),
-                3,
-            )
-        append_timing_event("host_ready", **host_ready_fields)
-        write_status(b"[HPC] Host ready.\r\n")
+    ready_ms = int(time.time() * 1000)
+    host_ready_fields: dict[str, object] = {}
+    if args.host_label:
+        host_ready_fields["host"] = args.host_label
+    if otp_submitted_ms is not None:
+        host_ready_fields["o2_seconds"] = round(
+            max(0.0, (ready_ms - otp_submitted_ms) / 1000.0),
+            3,
+        )
+    append_timing_event("host_ready", **host_ready_fields)
+    write_status(b"[HPC] Host ready.\r\n")
 
     return 0
 

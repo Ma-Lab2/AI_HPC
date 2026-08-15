@@ -13,73 +13,6 @@ $script:HpcTcpPort = 22
 $script:HpcTcpTimeoutSec = 5
 $script:HpcBannerTimeoutSec = 5
 $script:HpcCredentialDirectory = Join-Path $env:LOCALAPPDATA "AI_HPC"
-$script:HpcPathCacheTtlSec = 180
-$script:HpcNetworkPathCacheUntil = $null
-$script:HpcSessionPathCacheUntil = $null
-$script:HpcPathCacheVpnFingerprint = $null
-$script:HpcPathCacheCluster = $null
-
-function Get-HpcPathCacheFilePath {
-    if (-not $script:HpcRouteInitialized) {
-        throw "HPC route library is not initialized."
-    }
-    return Join-Path $script:HpcCredentialDirectory ("path_cache_{0}.json" -f $script:HpcCluster)
-}
-
-function Read-HpcPathCacheFile {
-    $path = Get-HpcPathCacheFilePath
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        return $null
-    }
-    try {
-        return (Get-Content -LiteralPath $path -Encoding UTF8 | ConvertFrom-Json)
-    }
-    catch {
-        return $null
-    }
-}
-
-function Write-HpcPathCacheFile {
-    param(
-        [Nullable[datetime]]$NetworkValidUntil,
-        [Nullable[datetime]]$SessionValidUntil,
-        [string]$VpnFingerprint
-    )
-    New-Item -ItemType Directory -Path $script:HpcCredentialDirectory -Force | Out-Null
-    $payload = @{
-        cluster = $script:HpcCluster
-        network_valid_until_utc = if ($NetworkValidUntil) { $NetworkValidUntil.ToUniversalTime().ToString("o") } else { "" }
-        session_valid_until_utc = if ($SessionValidUntil) { $SessionValidUntil.ToUniversalTime().ToString("o") } else { "" }
-        vpn_fingerprint = $VpnFingerprint
-        updated_utc = (Get-Date).ToUniversalTime().ToString("o")
-    } | ConvertTo-Json
-    Set-Content -LiteralPath (Get-HpcPathCacheFilePath) -Value $payload -Encoding UTF8
-}
-
-function Import-HpcPathCachesFromFile {
-    $obj = Read-HpcPathCacheFile
-    if ($null -eq $obj) {
-        return
-    }
-    $fp = [string]$obj.vpn_fingerprint
-    if (-not [string]::IsNullOrWhiteSpace($fp)) {
-        $script:HpcPathCacheVpnFingerprint = $fp
-    }
-    $networkUntil = [string]$obj.network_valid_until_utc
-    if (-not [string]::IsNullOrWhiteSpace($networkUntil)) {
-        $script:HpcNetworkPathCacheUntil = [datetime]::Parse($networkUntil, $null, [Globalization.DateTimeStyles]::RoundtripKind)
-    }
-    $sessionUntil = [string]$obj.session_valid_until_utc
-    if (-not [string]::IsNullOrWhiteSpace($sessionUntil)) {
-        $script:HpcSessionPathCacheUntil = [datetime]::Parse($sessionUntil, $null, [Globalization.DateTimeStyles]::RoundtripKind)
-    }
-}
-
-function Save-HpcPathCachesToFile {
-    Write-HpcPathCacheFile -NetworkValidUntil $script:HpcNetworkPathCacheUntil `
-        -SessionValidUntil $script:HpcSessionPathCacheUntil `
-        -VpnFingerprint $(if ($script:HpcPathCacheVpnFingerprint) { $script:HpcPathCacheVpnFingerprint } else { Get-HpcVpnAdapterFingerprint })
-}
 
 function Get-HpcEndpointCachePath {
     param([Parameter(Mandatory = $true)][string]$Cluster)
@@ -224,7 +157,6 @@ function Initialize-HpcRouteLib {
     }
 
     $script:HpcRouteInitialized = $true
-    Import-HpcPathCachesFromFile
 }
 
 function Refresh-HpcEndpointCache {
@@ -436,57 +368,6 @@ function Get-HpcVpnAdapterFingerprint {
         return "no-vpn"
     }
     return ($parts -join "|")
-}
-
-function Clear-HpcPathCaches {
-    $script:HpcNetworkPathCacheUntil = $null
-    $script:HpcSessionPathCacheUntil = $null
-    if ($script:HpcRouteInitialized) {
-        Write-HpcPathCacheFile -NetworkValidUntil $null -SessionValidUntil $null -VpnFingerprint ""
-    }
-}
-
-function Sync-HpcPathCacheVpnFingerprint {
-    Import-HpcPathCachesFromFile
-    $fingerprint = Get-HpcVpnAdapterFingerprint
-    if ($null -ne $script:HpcPathCacheVpnFingerprint -and $script:HpcPathCacheVpnFingerprint -ne $fingerprint) {
-        Clear-HpcPathCaches
-    }
-    $script:HpcPathCacheVpnFingerprint = $fingerprint
-}
-
-function Set-HpcNetworkPathCacheValid {
-    $script:HpcPathCacheVpnFingerprint = Get-HpcVpnAdapterFingerprint
-    $script:HpcNetworkPathCacheUntil = (Get-Date).AddSeconds($script:HpcPathCacheTtlSec)
-    Save-HpcPathCachesToFile
-}
-
-function Test-HpcNetworkPathCacheValid {
-    if ($null -eq $script:HpcNetworkPathCacheUntil) {
-        return $false
-    }
-    return (Get-Date) -lt $script:HpcNetworkPathCacheUntil
-}
-
-function Set-HpcSessionPathCacheValid {
-    $script:HpcPathCacheVpnFingerprint = Get-HpcVpnAdapterFingerprint
-    $script:HpcSessionPathCacheUntil = (Get-Date).AddSeconds($script:HpcPathCacheTtlSec)
-    if ($null -eq $script:HpcNetworkPathCacheUntil -or (Get-Date) -ge $script:HpcNetworkPathCacheUntil) {
-        $script:HpcNetworkPathCacheUntil = $script:HpcSessionPathCacheUntil
-    }
-    Save-HpcPathCachesToFile
-}
-
-function Test-HpcSessionPathCacheValid {
-    if ($null -eq $script:HpcSessionPathCacheUntil) {
-        return $false
-    }
-    return (Get-Date) -lt $script:HpcSessionPathCacheUntil
-}
-
-function Reset-HpcPathCaches {
-    Clear-HpcPathCaches
-    $script:HpcPathCacheVpnFingerprint = $null
 }
 
 function Get-HpcWindowsHostRoutesForEndpoints {
@@ -945,74 +826,4 @@ function Invoke-HpcElevatedRouteRepair {
     }
     $proc = Start-Process -FilePath "powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList $argList
     return ($proc.ExitCode -eq 0)
-}
-
-function Ensure-HpcNetworkPath {
-    param(
-        [switch]$Quiet,
-        [switch]$AllowElevation,
-        [string]$ConfigPath = ""
-    )
-
-    Sync-HpcPathCacheVpnFingerprint
-    if (Test-HpcNetworkPathCacheValid) {
-        if (-not $Quiet) {
-            Write-Host "HPC network path ready (cached SSH banner check)." -ForegroundColor DarkGray
-        }
-        return $true
-    }
-
-    if (-not $Quiet) {
-        Write-Host "Checking HPC SSH path (silent TCP + banner probe)..." -ForegroundColor Cyan
-    }
-    $repair = Repair-HpcNetworkPath
-    if ($repair.Success) {
-        Set-HpcNetworkPathCacheValid
-        if (-not $Quiet) {
-            if ($repair.Action -eq "already_reachable") {
-                Write-Host "HPC network path ready (SSH banner reachable on login and data)."
-            }
-            else {
-                Write-Host ("HPC network path repaired ({0})." -f $repair.Action)
-            }
-        }
-        return $true
-    }
-
-    if ($repair.NeedsElevation -and $AllowElevation) {
-        if (-not $Quiet) {
-            Write-Host "Host routes need administrator approval (UAC)..." -ForegroundColor Yellow
-        }
-        if (Invoke-HpcElevatedRouteRepair -ConfigPath $ConfigPath) {
-            if (-not $Quiet) {
-                Write-Host "Re-checking SSH banner after elevated route repair..." -ForegroundColor Cyan
-            }
-            $repair = Repair-HpcNetworkPath
-            if ($repair.Success) {
-                Set-HpcNetworkPathCacheValid
-                if (-not $Quiet) {
-                    Write-Host "HPC network path repaired after elevated route repair."
-                }
-                return $true
-            }
-        }
-    }
-
-    Reset-HpcPathCaches
-    if (-not $Quiet) {
-        Write-Host "HPC network path is not reachable after automatic route repair (SSH banner failed)." -ForegroundColor Red
-        Show-HpcNetworkDiagnostics -RepairResult $repair
-        Write-Host ""
-        if ($repair.NeedsElevation) {
-            Write-Host "Route repair requires administrator. Run:" -ForegroundColor Yellow
-            Write-Host "  ./scripts/hpc.sh --cluster <cluster> --action repair-routes-elevated" -ForegroundColor Yellow
-        }
-        Write-Host "Tip: some VPNs accept TCP:22 but reset SSH. The harness will try campus gateways first." -ForegroundColor Yellow
-        foreach ($c in $repair.Candidates) {
-            foreach ($ip in (Get-HpcEndpointIpList)) {
-                Write-Host ("  route -p add {0} mask 255.255.255.255 {1} metric 1 if {2}  # {3}" -f $ip, $c.Gateway, $c.InterfaceIndex, $c.Label) -ForegroundColor DarkYellow
-            }
-        }
-    }
-    return $false
 }

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Any, Mapping, MutableMapping, Sequence
@@ -150,6 +151,29 @@ def config_get(cfg: Mapping[str, Any], key: str, default: str = "") -> str:
     return str(value)
 
 
+def dump_shell_vars(cfg: Mapping[str, Any], *, cluster_fallback: str = "") -> str:
+    """Return shell-safe VAR=value lines for hpc.sh scalars."""
+    endpoints = cfg.get("hpc_endpoints") or {}
+    if not isinstance(endpoints, Mapping):
+        endpoints = {}
+    cluster_label = config_get(cfg, "cluster_label", cluster_fallback)
+    if not cluster_label:
+        cluster_label = cluster_fallback
+    assignments = {
+        "USER_NAME": config_get(cfg, "user"),
+        "LOGIN_HOST": config_get(cfg, "login_host"),
+        "DATA_HOST": config_get(cfg, "data_host"),
+        "QUOTA_TOOL": config_get(cfg, "quota_tool"),
+        "CLUSTER_LABEL": cluster_label,
+        "LOGIN_IP": str(endpoints.get("login_ip") or ""),
+        "DATA_IP": str(endpoints.get("data_ip") or ""),
+    }
+    return "\n".join(
+        "{0}={1}".format(name, shlex.quote(value))
+        for name, value in assignments.items()
+    )
+
+
 def _cmd_resolve(args: argparse.Namespace) -> int:
     try:
         path = resolve_config_path(args.repo_root, args.cluster, args.path)
@@ -195,6 +219,17 @@ def _cmd_get(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_dump_shell(args: argparse.Namespace) -> int:
+    try:
+        cfg = load_config(args.config)
+    except (FileNotFoundError, ValueError) as exc:
+        print("ERROR: {0}".format(exc), file=sys.stderr)
+        return 2
+    fallback = args.cluster or config_get(cfg, "cluster")
+    print(dump_shell_vars(cfg, cluster_fallback=fallback))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AI_HPC cluster config loader (hpc_ai_config.v1).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -215,6 +250,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     get_p.add_argument("key")
     get_p.add_argument("default", nargs="?", default="")
     get_p.set_defaults(func=_cmd_get)
+
+    dump_p = sub.add_parser("dump-shell", help="Print shell-safe scalar assignments")
+    dump_p.add_argument("--config", type=Path, required=True)
+    dump_p.add_argument("--cluster", default="")
+    dump_p.set_defaults(func=_cmd_dump_shell)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

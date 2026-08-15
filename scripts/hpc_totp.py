@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-"""TOTP helpers for AI_HPC (stdlib only).
+"""TOTP crypto implementation for the credentials module (stdlib only).
 
-Supports raw base32 secrets and otpauth:// URLs. When fewer than
-``min_remaining`` seconds remain in the current 30s window, waits for the
-next window before emitting a code (D5).
+Not a public interface: callers obtain TOTP codes via hpc_credentials_lib.
+Supports raw base32 secrets and otpauth:// URLs.
 """
 
 from __future__ import annotations
 
-import argparse
 import base64
 import hashlib
 import hmac
 import os
 import struct
-import sys
 import time
 import urllib.parse
 from pathlib import Path
@@ -95,25 +92,6 @@ def generate_totp(
     return _hotp(key, counter, digits=digits)
 
 
-def generate_totp_with_boundary_wait(
-    secret: str,
-    *,
-    min_remaining: float = MIN_REMAINING_DEFAULT,
-    period: int = PERIOD,
-    digits: int = DIGITS,
-) -> tuple[str, float]:
-    """Return (code, waited_seconds). Waits for next window if remaining < min_remaining."""
-    waited = 0.0
-    rem = remaining_seconds(period=period)
-    if rem < min_remaining:
-        # Sleep slightly past the boundary to avoid clock skew at the edge.
-        sleep_for = rem + 0.05
-        time.sleep(sleep_for)
-        waited = sleep_for
-    code = generate_totp(secret, period=period, digits=digits)
-    return code, waited
-
-
 def write_seed_file(secret: str, path: Path | None = None) -> Path:
     seed_path = path or default_seed_path()
     normalized = parse_secret(secret)
@@ -123,68 +101,3 @@ def write_seed_file(secret: str, path: Path | None = None) -> Path:
     seed_path.write_text(normalized + "\n", encoding="utf-8")
     os.chmod(seed_path, 0o600)
     return seed_path
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="cmd", required=True)
-
-    gen = sub.add_parser("generate", help="Print a current TOTP code")
-    gen.add_argument("--seed-file", type=Path, default=None)
-    gen.add_argument("--secret", default="")
-    gen.add_argument(
-        "--min-remaining",
-        type=float,
-        default=MIN_REMAINING_DEFAULT,
-        help="Wait for next window when remaining seconds are below this",
-    )
-    gen.add_argument("--no-wait", action="store_true")
-
-    store = sub.add_parser("store", help="Write seed file (mode 600)")
-    store.add_argument("secret", help="base32 secret or otpauth:// URL")
-    store.add_argument("--seed-file", type=Path, default=None)
-
-    check = sub.add_parser("check", help="Exit 0 if seed file exists and decodes")
-    check.add_argument("--seed-file", type=Path, default=None)
-
-    args = parser.parse_args(argv)
-    if args.cmd == "store":
-        import hpc_credentials_lib
-
-        module = hpc_credentials_lib.load_credentials_module(seed_file=args.seed_file)
-        path = module.store_totp_seed(args.secret, seed_file=args.seed_file)
-        print(path)
-        return 0
-    if args.cmd == "check":
-        import hpc_credentials_lib
-
-        module = hpc_credentials_lib.load_credentials_module(seed_file=args.seed_file)
-        status = module.totp_seed_status()
-        if status == hpc_credentials_lib.TotpSeedStatus.VALID:
-            print("ok")
-            return 0
-        if status == hpc_credentials_lib.TotpSeedStatus.INVALID:
-            print("invalid", file=sys.stderr)
-            return 1
-        print("missing", file=sys.stderr)
-        return 1
-
-    secret = args.secret.strip() if args.secret else ""
-    if not secret:
-        loaded = read_seed_file(args.seed_file)
-        if not loaded:
-            print("TOTP seed not found", file=sys.stderr)
-            return 1
-        secret = loaded
-    if args.no_wait:
-        print(generate_totp(secret))
-    else:
-        code, _waited = generate_totp_with_boundary_wait(
-            secret, min_remaining=args.min_remaining
-        )
-        print(code)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -67,36 +67,22 @@ class PasswordStore(Protocol):
     def store(self, password: str) -> None: ...
 
 
-_DPAPI_DECRYPT_PS = """
-$ErrorActionPreference = "Stop"
-$p = Join-Path $env:LOCALAPPDATA "AI_HPC\\hpc_password.dpapi"
-if (-not (Test-Path -LiteralPath $p)) { Write-Error "DPAPI password missing."; exit 1 }
-$enc = (Get-Content -LiteralPath $p -Raw -Encoding ASCII).Trim()
-$sec = ConvertTo-SecureString $enc
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-try {
-  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-  [Console]::Out.Write($plain)
-} finally {
-  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-}
-""".strip()
+_PASSWORD_STORE_PS1 = SCRIPTS_DIR / "hpc_password_store.ps1"
 
-_DPAPI_STORE_PS = """
-$ErrorActionPreference = "Stop"
+_DPAPI_STORE_PS_BODY = """
 $plain = [Console]::In.ReadToEnd()
 if ([string]::IsNullOrEmpty($plain)) { Write-Error "empty password"; exit 1 }
-$dir = Join-Path $env:LOCALAPPDATA "AI_HPC"
-New-Item -ItemType Directory -Path $dir -Force | Out-Null
-$p = Join-Path $dir "hpc_password.dpapi"
-$secure = ConvertTo-SecureString -String $plain -AsPlainText -Force
-$enc = ConvertFrom-SecureString $secure
-Set-Content -LiteralPath $p -Value $enc -Encoding ASCII
+Set-HpcPortalPasswordPlain -PlainText $plain
 """.strip()
 
-_DPAPI_CONFIGURED_PS = (
-    'Test-Path (Join-Path $env:LOCALAPPDATA "AI_HPC\\hpc_password.dpapi")'
-)
+
+def _powershell_quote_path(path: Path) -> str:
+    return "'" + str(path).replace("'", "''") + "'"
+
+
+def _dpapi_write_adapter_command(body: str) -> str:
+    lib = _powershell_quote_path(_PASSWORD_STORE_PS1)
+    return ". {0}; {1}".format(lib, body)
 
 
 class DpapiPasswordStore:
@@ -125,7 +111,12 @@ class DpapiPasswordStore:
 
     def is_configured(self) -> bool:
         try:
-            proc = self._powershell(_DPAPI_CONFIGURED_PS, capture=True)
+            proc = self._powershell(
+                _dpapi_write_adapter_command(
+                    "if (Test-HpcPortalPasswordConfigured) { 'true' } else { 'false' }"
+                ),
+                capture=True,
+            )
         except (RuntimeError, subprocess.CalledProcessError):
             return False
         return (proc.stdout or "").strip().lower() == "true"
@@ -136,7 +127,10 @@ class DpapiPasswordStore:
                 "portal password not configured; {0}".format(STORE_CREDENTIALS_HINT)
             )
         try:
-            proc = self._powershell(_DPAPI_DECRYPT_PS, capture=True)
+            proc = self._powershell(
+                _dpapi_write_adapter_command("Get-HpcPortalPasswordPlain"),
+                capture=True,
+            )
         except subprocess.CalledProcessError as exc:
             raise PasswordMissingError(
                 "failed to retrieve portal password via DPAPI"
@@ -155,7 +149,12 @@ class DpapiPasswordStore:
             )
         try:
             self._run(
-                [self._powershell_exe, "-NoProfile", "-Command", _DPAPI_STORE_PS],
+                [
+                    self._powershell_exe,
+                    "-NoProfile",
+                    "-Command",
+                    _dpapi_write_adapter_command(_DPAPI_STORE_PS_BODY),
+                ],
                 check=True,
                 capture_output=True,
                 text=True,

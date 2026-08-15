@@ -148,17 +148,36 @@ def convert_to_quota_json(
     }
 
 
+def from_remote(
+    rc: int,
+    stdout: str,
+    query_command: str,
+    cluster: str = "",
+) -> dict[str, Any]:
+    if rc != 0:
+        return {
+            "status": "failed",
+            "cluster": cluster,
+            "query_command": query_command,
+            "error": f"remote quota command failed (exit {rc})",
+        }
+    return convert_to_quota_json(stdout, query_command, cluster)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     cluster = ""
     query_command = ""
-    # Usage: hpc_quota_lib.py [--cluster NAME] [--query-command CMD] [raw_file|-]
+    remote_rc: int | None = None
+    # Usage: hpc_quota_lib.py [--cluster NAME] [--query-command CMD] [--remote-rc N] [raw_file|-]
     while args and args[0].startswith("--"):
         flag = args.pop(0)
         if flag == "--cluster" and args:
             cluster = args.pop(0)
         elif flag == "--query-command" and args:
             query_command = args.pop(0)
+        elif flag == "--remote-rc" and args:
+            remote_rc = int(args.pop(0))
         else:
             print(f"unknown flag: {flag}", file=sys.stderr)
             return 2
@@ -168,7 +187,10 @@ def main(argv: list[str] | None = None) -> int:
     else:
         with open(source, encoding="utf-8", errors="replace") as handle:
             text = handle.read()
-    payload = convert_to_quota_json(text, query_command, cluster)
+    if remote_rc is not None:
+        payload = from_remote(remote_rc, text, query_command, cluster)
+    else:
+        payload = convert_to_quota_json(text, query_command, cluster)
     json.dump(payload, sys.stdout, indent=2, ensure_ascii=False)
     sys.stdout.write("\n")
     return 0 if payload.get("status") == "ok" else 1

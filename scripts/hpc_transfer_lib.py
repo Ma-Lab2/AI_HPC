@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Plan transfer operations from hpc_transfer.v1 manifests."""
+"""Plan and apply transfer operations from hpc_transfer.v1 manifests."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import shlex
 import sys
 from pathlib import Path, PurePosixPath
-from typing import Any, List, Mapping, MutableMapping, Optional, Sequence, TypedDict
+from typing import Any, Callable, List, Mapping, MutableMapping, Optional, Protocol, Sequence, TypedDict
 
+import hpc_network_path_lib
+import hpc_orchestration_lib as orch
 from validate_manifest import _load_toml, validate_manifest
+
+LogFn = Callable[[str], None]
+Role = orch.Role
+PayloadResult = orch.PayloadResult
 
 _GLOB_CHARS = frozenset("*?[]")
 
@@ -21,6 +29,66 @@ class TransferOp(TypedDict):
 
 class TransferPlanError(ValueError):
     """Raised when manifest validation or planning fails."""
+
+
+class TransferApplyError(RuntimeError):
+    """Raised when apply preflight or orchestration setup fails."""
+
+
+class TransferTransport(Protocol):
+    def ssh(self, role: Role, argv: Sequence[str]) -> PayloadResult: ...
+
+    def put(
+        self,
+        role: Role,
+        local_path: str,
+        remote_path: str,
+        *,
+        recursive: bool = False,
+    ) -> PayloadResult: ...
+
+    def get(
+        self,
+        role: Role,
+        remote_path: str,
+        local_path: str,
+        *,
+        recursive: bool = False,
+    ) -> PayloadResult: ...
+
+
+class OrchestrationTransport:
+    """Production adapter: payloads via daily connection orchestration."""
+
+    def __init__(self, orchestration: orch.DailyOrchestration) -> None:
+        self._orchestration = orchestration
+
+    def ssh(self, role: Role, argv: Sequence[str]) -> PayloadResult:
+        return self._orchestration.ssh(role, argv)
+
+    def put(
+        self,
+        role: Role,
+        local_path: str,
+        remote_path: str,
+        *,
+        recursive: bool = False,
+    ) -> PayloadResult:
+        return self._orchestration.put(
+            role, local_path, remote_path, recursive=recursive
+        )
+
+    def get(
+        self,
+        role: Role,
+        remote_path: str,
+        local_path: str,
+        *,
+        recursive: bool = False,
+    ) -> PayloadResult:
+        return self._orchestration.get(
+            role, remote_path, local_path, recursive=recursive
+        )
 
 
 def _has_glob(path: str) -> bool:
@@ -185,27 +253,232 @@ def plan_from_manifest_path(
     return plan_transfer(manifest, resolved_case_root, remote_root.strip(), phase, stage)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Plan hpc_transfer.v1 transfer operations.")
-    sub = parser.add_subparsers(dest="command", required=True)
+def _remote_parent(remote_path: str) -> str:
+    parent = os.path.dirname(remote_path.rstrip("/"))
+    return "/" if parent == "." else parent
 
-    plan_parser = sub.add_parser("plan", help="Validate manifest and emit planned ops as JSON.")
-    plan_parser.add_argument("--manifest", type=Path, required=True)
-    plan_parser.add_argument("--case-root", type=Path, default=None)
-    plan_parser.add_argument("--remote-root", required=True)
-    plan_parser.add_argument(
+
+def _guess_download_as_file(local_path: str, remote_path: str) -> bool:
+    local = Path(local_path)
+    if local.is_file():
+        return True
+    if local.is_dir():
+        return False
+    remote_leaf = os.path.basename(remote_path.rstrip("/"))
+    return "." in local_path or "." in remote_leaf
+
+
+def resolve_transfer_role(host_role: Optional[str], default: Role = "Data") -> Role:
+    if not host_role:
+        return default
+    normalized = host_role.strip().lower()
+    if normalized == "data":
+        return "Data"
+    if normalized == "login":
+        return "Login"
+    raise TransferApplyError("invalid --host-role: {0}".format(host_role))
+
+
+def apply_upload_op(
+    transport: TransferTransport,
+    role: Role,
+    local_path: str,
+    remote_path: str,
+) -> PayloadResult:
+    local = Path(local_path)
+    if not local.exists():
+        raise TransferApplyError("local path not found: {0}".format(local_path))
+
+    remote = remote_path.rstrip("/")
+    remote_parent = _remote_parent(remote)
+
+    if local.is_dir():
+        local_leaf = local.name
+        remote_leaf = os.path.basename(remote)
+        if local_leaf != remote_leaf:
+            raise TransferApplyError(
+                "directory upload requires matching leaf names "
+                "(local={0} remote={1})".format(local_leaf, remote_leaf)
+            )
+        mkdir_cmd = "mkdir -p {0} && rm -rf {1}".format(
+            shlex.quote(remote_parent),
+            shlex.quote(remote),
+        )
+        result = transport.ssh(role, (mkdir_cmd,))
+        if result.returncode != 0:
+            return result
+        return transport.put(role, str(local), "{0}/".format(remote_parent), recursive=True)
+
+    result = transport.ssh(
+        role,
+        ("mkdir -p {0}".format(shlex.quote(remote_parent)),),
+    )
+    if result.returncode != 0:
+        return result
+    return transport.put(role, str(local), remote, recursive=False)
+
+
+def apply_download_op(
+    transport: TransferTransport,
+    role: Role,
+    local_path: str,
+    remote_path: str,
+) -> PayloadResult:
+    remote = remote_path.rstrip("/")
+    if _guess_download_as_file(local_path, remote):
+        Path(local_path).parent.mkdir(parents=True, exist_ok=True)
+        return transport.get(role, remote, local_path, recursive=False)
+
+    Path(local_path).mkdir(parents=True, exist_ok=True)
+    return transport.get(role, remote, "{0}/".format(local_path), recursive=True)
+
+
+def apply_transfer_ops(
+    ops: Sequence[TransferOp],
+    phase: str,
+    transport: TransferTransport,
+    role: Role,
+    *,
+    log: LogFn | None = None,
+) -> int:
+    emit = log or _stderr_log
+    op_count = len(ops)
+    emit(
+        "transfer-apply: phase={0} ops={1}".format(phase, op_count)
+    )
+    for index, op in enumerate(ops, start=1):
+        local_path = op["local"]
+        remote_path = op["remote"]
+        emit(
+            "transfer-apply [{0}/{1}] {2}: {3} -> {4}".format(
+                index, op_count, phase, local_path, remote_path
+            )
+        )
+        try:
+            if phase == "upload":
+                result = apply_upload_op(transport, role, local_path, remote_path)
+            elif phase == "download":
+                result = apply_download_op(transport, role, local_path, remote_path)
+            else:
+                raise TransferApplyError(
+                    "phase must be 'upload' or 'download' (got {0!r})".format(phase)
+                )
+        except TransferApplyError:
+            raise
+        except (orch.PathUnreachable, orch.SessionEnsureFailed):
+            raise
+        if result.returncode != 0:
+            if result.stderr:
+                sys.stderr.buffer.write(result.stderr)
+            return int(result.returncode)
+    return 0
+
+
+def apply_from_manifest_path(
+    manifest_path: Path,
+    case_root: Optional[Path],
+    remote_root: str,
+    phase: str,
+    transport: TransferTransport,
+    role: Role,
+    stage: Optional[str] = None,
+    *,
+    log: LogFn | None = None,
+) -> int:
+    ops = plan_from_manifest_path(
+        manifest_path, case_root, remote_root, phase, stage
+    )
+    return apply_transfer_ops(ops, phase, transport, role, log=log)
+
+
+def _stderr_log(msg: str) -> None:
+    print(msg, file=sys.stderr)
+
+
+def _print_path_unreachable(exc: orch.PathUnreachable) -> None:
+    print(exc.reason.value, file=sys.stderr)
+    print(hpc_network_path_lib.failure_message(exc.reason), file=sys.stderr)
+
+
+def _add_plan_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--case-root", type=Path, default=None)
+    parser.add_argument("--remote-root", required=True)
+    parser.add_argument(
         "--phase",
         choices=("upload", "download"),
         default="upload",
         help="Transfer phase (default: upload).",
     )
-    plan_parser.add_argument(
+    parser.add_argument(
         "--stage",
         default=None,
         help="Required for download when download_default is stage-keyed.",
     )
 
-    args = parser.parse_args(argv)
+
+def _add_orchestration_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--cluster", required=True)
+    parser.add_argument("--repo-root", type=Path, required=True)
+    parser.add_argument("--wait", action="store_true", default=False)
+    parser.add_argument("--powershell-exe", default=None)
+    parser.add_argument(
+        "--host-role",
+        default=None,
+        help="Data or Login (default: Data for transfer-apply).",
+    )
+
+
+def _add_single_transfer_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--local", required=True, help="Local path.")
+    parser.add_argument("--remote", required=True, help="Remote POSIX path.")
+
+
+def _run_single_transfer_op(
+    args: argparse.Namespace,
+    apply_fn: Callable[[TransferTransport, Role, str, str], PayloadResult],
+) -> int:
+    try:
+        role = resolve_transfer_role(args.host_role)
+        orchestration = orch.load_daily_orchestration(
+            args.config,
+            wait=bool(args.wait),
+            cluster=args.cluster,
+            repo_root=args.repo_root,
+            powershell_exe=args.powershell_exe,
+        )
+        transport = OrchestrationTransport(orchestration)
+        result = apply_fn(transport, role, args.local, args.remote)
+        if result.returncode != 0:
+            if result.stderr:
+                sys.stderr.buffer.write(result.stderr)
+            return int(result.returncode)
+        return 0
+    except TransferApplyError as exc:
+        print("ERROR: {0}".format(exc), file=sys.stderr)
+        return 1
+    except orch.PathUnreachable as exc:
+        _print_path_unreachable(exc)
+        print("ERROR: HPC network path unreachable", file=sys.stderr)
+        return 1
+    except orch.SessionEnsureFailed as exc:
+        print(
+            "ERROR: ensure-role {0} failed".format(exc.scope),
+            file=sys.stderr,
+        )
+        return 1
+
+
+def _cmd_upload(args: argparse.Namespace) -> int:
+    return _run_single_transfer_op(args, apply_upload_op)
+
+
+def _cmd_download(args: argparse.Namespace) -> int:
+    return _run_single_transfer_op(args, apply_download_op)
+
+
+def _cmd_plan(args: argparse.Namespace) -> int:
     try:
         ops = plan_from_manifest_path(
             args.manifest,
@@ -221,6 +494,79 @@ def main(argv: Sequence[str] | None = None) -> int:
     json.dump(ops, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
+
+
+def _cmd_apply(args: argparse.Namespace) -> int:
+    try:
+        role = resolve_transfer_role(args.host_role)
+        orchestration = orch.load_daily_orchestration(
+            args.config,
+            wait=bool(args.wait),
+            cluster=args.cluster,
+            repo_root=args.repo_root,
+            powershell_exe=args.powershell_exe,
+        )
+        transport = OrchestrationTransport(orchestration)
+        return apply_from_manifest_path(
+            args.manifest,
+            args.case_root,
+            args.remote_root,
+            args.phase,
+            transport,
+            role,
+            args.stage,
+        )
+    except TransferPlanError as exc:
+        print("ERROR: {0}".format(exc), file=sys.stderr)
+        return 1
+    except TransferApplyError as exc:
+        print("ERROR: {0}".format(exc), file=sys.stderr)
+        return 1
+    except orch.PathUnreachable as exc:
+        _print_path_unreachable(exc)
+        print("ERROR: HPC network path unreachable", file=sys.stderr)
+        return 1
+    except orch.SessionEnsureFailed as exc:
+        print(
+            "ERROR: ensure-role {0} failed".format(exc.scope),
+            file=sys.stderr,
+        )
+        return 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Plan and apply hpc_transfer.v1 transfer operations."
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    plan_parser = sub.add_parser("plan", help="Validate manifest and emit planned ops as JSON.")
+    _add_plan_args(plan_parser)
+    plan_parser.set_defaults(func=_cmd_plan)
+
+    apply_parser = sub.add_parser(
+        "apply", help="Validate manifest, plan ops, and apply via orchestration."
+    )
+    _add_plan_args(apply_parser)
+    _add_orchestration_args(apply_parser)
+    apply_parser.set_defaults(func=_cmd_apply)
+
+    upload_parser = sub.add_parser(
+        "upload", help="Upload a single local path via orchestration."
+    )
+    _add_single_transfer_args(upload_parser)
+    _add_orchestration_args(upload_parser)
+    upload_parser.set_defaults(func=_cmd_upload)
+
+    download_parser = sub.add_parser(
+        "download", help="Download a single remote path via orchestration."
+    )
+    _add_single_transfer_args(download_parser)
+    _add_orchestration_args(download_parser)
+    download_parser.set_defaults(func=_cmd_download)
+
+    args = parser.parse_args(argv)
+    return int(args.func(args))
 
 
 if __name__ == "__main__":

@@ -73,5 +73,23 @@ class ConvertToQuotaJsonTests(unittest.TestCase):
         self.assertNotIn("used_bytes", payload)
 
 
+class FromRemoteTests(unittest.TestCase):
+    def test_nonzero_rc_is_failed(self) -> None:
+        payload = hpc_quota_lib.from_remote(
+            1,
+            "",
+            query_command="/gpfs/share/tools/quota",
+            cluster="wm1",
+        )
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["cluster"], "wm1")
+        self.assertEqual(payload["query_command"], "/gpfs/share/tools/quota")
+        self.assertEqual(
+            payload["error"],
+            "remote quota command failed (exit 1)",
+        )
+        self.assertNotIn("raw_output", payload)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,12 +20,11 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = "Stop"
 
-$CredentialDirectory = Join-Path $env:LOCALAPPDATA "AI_HPC"
-$CredentialPath = Join-Path $CredentialDirectory "hpc_password.dpapi"
 $PasswordOnlyActions = @("set-password", "password-status", "clear-password")
 $RouteActions = @("repair-routes", "repair-routes-elevated")
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$PasswordStoreLib = Join-Path $PSScriptRoot "hpc_password_store.ps1"
 
 function Get-ConfigProperty {
     param(
@@ -37,6 +36,10 @@ function Get-ConfigProperty {
         return $Object.$Name
     }
     return $Default
+}
+
+if ($PasswordOnlyActions -contains $Action) {
+    . $PasswordStoreLib
 }
 
 if ($RouteActions -contains $Action) {
@@ -65,17 +68,17 @@ switch ($Action) {
             throw "set-password must run in an interactive PowerShell window."
         }
         $securePassword = Read-Host "HPC portal password (stored with Windows DPAPI for this user only)" -AsSecureString
-        New-Item -ItemType Directory -Path $CredentialDirectory -Force | Out-Null
-        $encrypted = ConvertFrom-SecureString $securePassword
-        Set-Content -LiteralPath $CredentialPath -Value $encrypted -Encoding ASCII
+        Set-HpcPortalPasswordSecure -SecurePassword $securePassword
+        $credentialPath = Get-HpcPortalPasswordPath
         Write-Host "Encrypted HPC password stored for Windows user $env:USERNAME."
-        Write-Host "Path: $CredentialPath"
+        Write-Host "Path: $credentialPath"
     }
 
     "password-status" {
-        if (Test-Path -LiteralPath $CredentialPath -PathType Leaf) {
+        $credentialPath = Get-HpcPortalPasswordPath
+        if (Test-HpcPortalPasswordConfigured) {
             Write-Host "Encrypted HPC password: configured"
-            Write-Host "Path: $CredentialPath"
+            Write-Host "Path: $credentialPath"
         }
         else {
             Write-Host "Encrypted HPC password: not configured"
@@ -83,8 +86,7 @@ switch ($Action) {
     }
 
     "clear-password" {
-        if (Test-Path -LiteralPath $CredentialPath -PathType Leaf) {
-            Remove-Item -LiteralPath $CredentialPath -Force
+        if (Clear-HpcPortalPassword) {
             Write-Host "Encrypted HPC password removed."
         }
         else {
@@ -94,6 +96,16 @@ switch ($Action) {
 
     "repair-routes" {
         $repair = Repair-HpcNetworkPath
+        if ($env:HPC_REPAIR_MACHINE_READABLE -eq '1') {
+            if ($repair.NeedsElevation) {
+                Write-Output 'HPC_REPAIR_NEEDS_ELEVATION=1'
+                exit 1
+            }
+            if (-not $repair.Success) {
+                exit 1
+            }
+            exit 0
+        }
         Show-HpcNetworkDiagnostics -RepairResult $repair
         if (-not $repair.Success) {
             if ($repair.NeedsElevation) {

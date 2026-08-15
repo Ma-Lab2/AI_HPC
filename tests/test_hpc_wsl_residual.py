@@ -9,6 +9,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HPC_WSL = REPO_ROOT / "scripts" / "hpc_wsl.ps1"
+HPC_PASSWORD_STORE = REPO_ROOT / "scripts" / "hpc_password_store.ps1"
+HPC_CREDENTIALS_LIB = REPO_ROOT / "scripts" / "hpc_credentials_lib.py"
+HPC_ROUTE_LIB = REPO_ROOT / "scripts" / "hpc_route_lib.ps1"
 MEASURE_PS1 = REPO_ROOT / "tests" / "connection_stability" / "lib" / "measure.ps1"
 SMOKE_PS1 = REPO_ROOT / "demos" / "connection_smoke" / "validate.ps1"
 CONSUMER_CONTRACT = REPO_ROOT / "docs" / "consumer_contract.md"
@@ -22,6 +25,22 @@ ALLOWED_RESIDUAL_ACTIONS = frozenset(
         "repair-routes",
         "repair-routes-elevated",
     }
+)
+
+REMOVED_ROUTE_LIB_SYMBOLS = (
+    "Ensure-HpcNetworkPath",
+    "Set-HpcSessionPathCacheValid",
+    "Test-HpcSessionPathCacheValid",
+    "Set-HpcNetworkPathCacheValid",
+    "Test-HpcNetworkPathCacheValid",
+    "Sync-HpcPathCacheVpnFingerprint",
+    "Reset-HpcPathCaches",
+    "Clear-HpcPathCaches",
+    "Import-HpcPathCachesFromFile",
+    "Save-HpcPathCachesToFile",
+    "Get-HpcPathCacheFilePath",
+    "Read-HpcPathCacheFile",
+    "Write-HpcPathCacheFile",
 )
 
 REMOVED_RESIDUAL_ACTIONS = frozenset(
@@ -63,6 +82,7 @@ class HpcWslResidualTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.wsl_text = HPC_WSL.read_text(encoding="utf-8")
+        cls.route_lib_text = HPC_ROUTE_LIB.read_text(encoding="utf-8")
         cls.measure_text = MEASURE_PS1.read_text(encoding="utf-8")
         cls.smoke_text = SMOKE_PS1.read_text(encoding="utf-8")
         cls.contract_text = CONSUMER_CONTRACT.read_text(encoding="utf-8")
@@ -82,6 +102,13 @@ class HpcWslResidualTests(unittest.TestCase):
         self.assertNotIn("WslOnlyActions", self.wsl_text)
         self.assertNotIn("Invoke-WslHpcSh", self.wsl_text)
         self.assertNotIn("Throw-DeprecatedAction", self.wsl_text)
+
+    def test_route_lib_orphan_ensure_and_path_cache_removed(self) -> None:
+        for symbol in REMOVED_ROUTE_LIB_SYMBOLS:
+            with self.subTest(symbol=symbol):
+                self.assertNotIn(symbol, self.route_lib_text)
+        self.assertIn("Repair-HpcNetworkPath", self.route_lib_text)
+        self.assertIn("Get-HpcNetworkProbeMap", self.route_lib_text)
 
     def test_stability_harness_uses_hpc_sh(self) -> None:
         self.assertIn("./scripts/hpc.sh", self.measure_text)
@@ -109,6 +136,20 @@ class HpcWslResidualTests(unittest.TestCase):
         self.assertNotIn("ai_hpc_win_root", self.contract_text)
         self.assertNotIn("AI_HPC_WIN_ROOT", self.contract_text)
         self.assertIn("hpc.sh", active)
+
+    def test_residual_password_actions_use_write_adapter(self) -> None:
+        self.assertIn("hpc_password_store.ps1", self.wsl_text)
+        self.assertIn("Set-HpcPortalPasswordSecure", self.wsl_text)
+        self.assertIn("Test-HpcPortalPasswordConfigured", self.wsl_text)
+        self.assertIn("Clear-HpcPortalPassword", self.wsl_text)
+        self.assertNotIn("ConvertFrom-SecureString", self.wsl_text)
+
+    def test_dpapi_encryption_only_in_password_store_adapter(self) -> None:
+        password_store_text = HPC_PASSWORD_STORE.read_text(encoding="utf-8")
+        credentials_text = HPC_CREDENTIALS_LIB.read_text(encoding="utf-8")
+        self.assertIn("ConvertFrom-SecureString", password_store_text)
+        self.assertNotIn("ConvertFrom-SecureString", credentials_text)
+        self.assertIn("hpc_password_store.ps1", credentials_text)
 
 
 if __name__ == "__main__":

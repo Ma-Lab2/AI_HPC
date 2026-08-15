@@ -90,7 +90,7 @@ default_cluster = "wm2"
 
 - 权威 schema：`schemas/hpc_transfer.v1.json`
 - 外仓算例根：`hpc_transfer.toml`；不含 cluster / Slurm / module
-- 运行时：`transfer-apply` 校验清单 → 规划路径 → 复用 `upload`/`download` 传输；`download_optional` 与 glob 模式在 v1 apply 中未实现（glob 会报错）
+- 运行时：`transfer-apply` 校验清单 → 规划路径 → 经传输清单应用 module 载荷（日常连接编排 `ssh` / `put` / `get`）；`download_optional` 与 glob 模式在 v1 apply 中未实现（glob 会报错）
 
 ### 节点约定
 

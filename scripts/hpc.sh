@@ -21,8 +21,6 @@ REMOTE_ROOT=""
 TRANSFER_PHASE="upload"
 TRANSFER_STAGE=""
 WAIT_NETWORK=0
-WAIT_INTERVAL_SEC=15
-WAIT_MAX_SEC=300
 
 usage() {
   cat <<'EOF'
@@ -106,41 +104,12 @@ if [[ -z "$CONFIG_PATH" ]]; then
     || die "could not resolve config for cluster '$CLUSTER'"
 fi
 [[ -f "$CONFIG_PATH" ]] || die "config not found: $CONFIG_PATH"
-python3 "${SCRIPT_DIR}/hpc_config_lib.py" validate "$CONFIG_PATH" >/dev/null \
-  || die "invalid config: $CONFIG_PATH (see validate_config.py)"
-
-json_get() {
-  # json_get KEY [default]
-  local key="$1"
-  local default="${2:-}"
-  python3 "${SCRIPT_DIR}/hpc_config_lib.py" get "$CONFIG_PATH" "$key" "$default"
-}
-
-USER_NAME="$(json_get user)"
-LOGIN_HOST="$(json_get login_host)"
-DATA_HOST="$(json_get data_host)"
-QUOTA_TOOL="$(json_get quota_tool)"
-CLUSTER_LABEL="$(json_get cluster_label "$CLUSTER")"
-LOGIN_IP="$(python3 - "$CONFIG_PATH" <<'PY'
-import json,sys
-cfg=json.load(open(sys.argv[1],encoding="utf-8"))
-eps=cfg.get("hpc_endpoints") or {}
-print(eps.get("login_ip",""))
-PY
-)"
-DATA_IP="$(python3 - "$CONFIG_PATH" <<'PY'
-import json,sys
-cfg=json.load(open(sys.argv[1],encoding="utf-8"))
-eps=cfg.get("hpc_endpoints") or {}
-print(eps.get("data_ip",""))
-PY
-)"
+eval "$(python3 "${SCRIPT_DIR}/hpc_config_lib.py" dump-shell --config "$CONFIG_PATH" --cluster "$CLUSTER")" \
+  || die "invalid config: $CONFIG_PATH"
 [[ -n "$USER_NAME" && -n "$LOGIN_HOST" && -n "$DATA_HOST" ]] || die "incomplete config: $CONFIG_PATH"
 
 LOGIN_SPEC="${USER_NAME}@${LOGIN_HOST}"
 DATA_SPEC="${USER_NAME}@${DATA_HOST}"
-
-mapfile -t SSH_OPTS < <(python3 "${SCRIPT_DIR}/hpc_ssh_kernel.py" options --config "$CONFIG_PATH" --control-dir "$CONTROL_DIR")
 
 mkdir -p "$CONTROL_DIR" "$STATE_DIR"
 chmod 700 "$STATE_DIR" 2>/dev/null || true
@@ -191,109 +160,68 @@ report_network_failure() {
   fi
 }
 
-ensure_network() {
-  local started elapsed repair_needs_elevation repair_output
-  started="$(date +%s)"
-  while true; do
-    if probe_network_ok; then
-      return 0
-    fi
-    log "Network probe failed; requesting Windows route repair..."
-    repair_needs_elevation=0
-    set +e
-    repair_output="$(invoke_windows_action repair-routes 2>&1)"
-    local repair_rc=$?
-    set -e
-    if [[ "$repair_rc" -eq 0 ]]; then
-      if probe_network_ok; then
-        return 0
-      fi
-    elif printf '%s\n' "$repair_output" | grep -Eqi 'repair-routes-elevated|needs administrator'; then
-      repair_needs_elevation=1
-    fi
-    report_network_failure $([[ "$repair_needs_elevation" -eq 1 ]] && echo --repair-needs-elevation)
-    if [[ "$WAIT_NETWORK" -ne 1 ]]; then
-      return 1
-    fi
-    elapsed=$(( $(date +%s) - started ))
-    if [[ "$elapsed" -ge "$WAIT_MAX_SEC" ]]; then
-      log_dim "Gave up after ${WAIT_MAX_SEC}s (--wait)."
-      return 1
-    fi
-    log_dim "Retrying network probe in ${WAIT_INTERVAL_SEC}s (elapsed ${elapsed}s / ${WAIT_MAX_SEC}s)..."
-    sleep "$WAIT_INTERVAL_SEC"
-  done
-}
-
 session_lib() {
   python3 "${SCRIPT_DIR}/hpc_session_lib.py" "$@" --config "$CONFIG_PATH"
 }
 
-session_ensure_both() {
-  ensure_network || die "HPC network path unreachable"
-  session_lib ensure-both || die "ensure-session failed"
+orchestration_common_args() {
+  ORCH_ARGS=(
+    --config "$CONFIG_PATH"
+    --cluster "$CLUSTER"
+    --repo-root "$REPO_ROOT"
+  )
+  if [[ "$WAIT_NETWORK" -eq 1 ]]; then
+    ORCH_ARGS+=(--wait)
+  fi
+  if [[ -n "$POWERSHELL_EXE" ]]; then
+    ORCH_ARGS+=(--powershell-exe "$POWERSHELL_EXE")
+  fi
 }
 
-session_ensure_role() {
+orchestration_ensure_session() {
+  orchestration_common_args
+  python3 "${SCRIPT_DIR}/hpc_orchestration_lib.py" ensure-session "${ORCH_ARGS[@]}"
+}
+
+orchestration_ssh() {
   local role="$1"
-  ensure_network || die "HPC network path unreachable"
-  session_lib ensure-role --role "$role" || die "ensure-role ${role} failed"
-}
-
-spec_to_role() {
-  local spec="$1"
-  if [[ "$spec" == "$DATA_SPEC" ]]; then
-    echo "Data"
-  elif [[ "$spec" == "$LOGIN_SPEC" ]]; then
-    echo "Login"
-  else
-    die "unknown SSH spec for transport: $spec"
-  fi
-}
-
-transport_ssh() {
-  local spec="$1"
   shift
-  local role
-  role="$(spec_to_role "$spec")"
-  session_ensure_role "$role"
-  set +e
-  ssh "${SSH_OPTS[@]}" "$spec" "$@"
-  local rc=$?
-  set -e
-  if [[ "$rc" -ne 0 ]]; then
-    log_dim "SSH transport failed (rc=${rc}); forcing network repair + session rebuild..."
-    WAIT_NETWORK=0
-    ensure_network || die "network repair failed during transport retry"
-    session_ensure_role "$role"
-    ssh "${SSH_OPTS[@]}" "$spec" "$@"
-  fi
+  orchestration_common_args
+  python3 "${SCRIPT_DIR}/hpc_orchestration_lib.py" ssh "${ORCH_ARGS[@]}" --role "$role" -- "$@"
 }
 
-transport_scp() {
-  local role_spec="$1"
-  shift
-  local role
-  role="$(spec_to_role "$role_spec")"
-  session_ensure_role "$role"
-  set +e
-  scp "${SSH_OPTS[@]}" "$@"
-  local rc=$?
-  set -e
-  if [[ "$rc" -ne 0 ]]; then
-    log_dim "SCP failed (rc=${rc}); repairing and retrying..."
-    ensure_network || die "network repair failed during scp retry"
-    session_ensure_role "$role"
-    scp "${SSH_OPTS[@]}" "$@"
+orchestration_put() {
+  local role="$1"
+  local local_path="$2"
+  local remote_path="$3"
+  local recursive="${4:-0}"
+  orchestration_common_args
+  local put_args=(put "${ORCH_ARGS[@]}" --role "$role" --local "$local_path" --remote "$remote_path")
+  if [[ "$recursive" -eq 1 ]]; then
+    put_args+=(--recursive)
   fi
+  python3 "${SCRIPT_DIR}/hpc_orchestration_lib.py" "${put_args[@]}"
 }
 
-resolve_role_spec() {
+orchestration_get() {
+  local role="$1"
+  local remote_path="$2"
+  local local_path="$3"
+  local recursive="${4:-0}"
+  orchestration_common_args
+  local get_args=(get "${ORCH_ARGS[@]}" --role "$role" --remote "$remote_path" --local "$local_path")
+  if [[ "$recursive" -eq 1 ]]; then
+    get_args+=(--recursive)
+  fi
+  python3 "${SCRIPT_DIR}/hpc_orchestration_lib.py" "${get_args[@]}"
+}
+
+resolve_role() {
   local default_role="$1"
   local role="${HOST_ROLE:-$default_role}"
   case "$role" in
-    Data|data) echo "$DATA_SPEC" ;;
-    Login|login) echo "$LOGIN_SPEC" ;;
+    Data|data) echo "Data" ;;
+    Login|login) echo "Login" ;;
     *) die "invalid --host-role: $role" ;;
   esac
 }
@@ -332,131 +260,90 @@ action_doctor() {
 
 action_upload() {
   [[ -n "$LOCAL_PATH" && -n "$REMOTE_PATH" ]] || die "upload requires --local-path and --remote-path"
-  [[ -e "$LOCAL_PATH" ]] || die "local path not found: $LOCAL_PATH"
-  local spec remote remote_parent local_leaf remote_leaf
-  spec="$(resolve_role_spec Data)"
-  remote="${REMOTE_PATH%/}"
-  if [[ -d "$LOCAL_PATH" ]]; then
-    local_leaf="$(basename "$LOCAL_PATH")"
-    remote_leaf="$(basename "$remote")"
-    [[ "$local_leaf" == "$remote_leaf" ]] || die "directory upload requires matching leaf names (local=${local_leaf} remote=${remote_leaf})"
-    remote_parent="$(dirname "$remote")"
-    [[ "$remote_parent" == "." ]] && remote_parent="/"
-    transport_ssh "$spec" "mkdir -p $(printf '%q' "$remote_parent") && rm -rf $(printf '%q' "$remote")"
-    transport_scp "$spec" -r "$LOCAL_PATH" "${spec}:${remote_parent}/"
-  else
-    remote_parent="$(dirname "$remote")"
-    [[ "$remote_parent" == "." ]] && remote_parent="/"
-    transport_ssh "$spec" "mkdir -p $(printf '%q' "$remote_parent")"
-    transport_scp "$spec" "$LOCAL_PATH" "${spec}:${remote}"
+  orchestration_common_args
+  local upload_args=(
+    "${SCRIPT_DIR}/hpc_transfer_lib.py" upload
+    --local "$LOCAL_PATH"
+    --remote "$REMOTE_PATH"
+    "${ORCH_ARGS[@]}"
+  )
+  if [[ -n "$HOST_ROLE" ]]; then
+    upload_args+=(--host-role "$HOST_ROLE")
   fi
+  python3 "${upload_args[@]}"
 }
 
 action_transfer_apply() {
   [[ -n "$MANIFEST_PATH" ]] || die "transfer-apply requires --manifest"
   [[ -n "$REMOTE_ROOT" ]] || die "transfer-apply requires --remote-root"
-  [[ -f "$MANIFEST_PATH" ]] || die "manifest not found: $MANIFEST_PATH"
   case "$TRANSFER_PHASE" in
     upload|download) ;;
     *) die "transfer-apply --phase must be upload or download (got: $TRANSFER_PHASE)" ;;
   esac
 
-  local plan_args=(
-    "${SCRIPT_DIR}/hpc_transfer_lib.py" plan
+  orchestration_common_args
+  local apply_args=(
+    "${SCRIPT_DIR}/hpc_transfer_lib.py" apply
     --manifest "$MANIFEST_PATH"
     --remote-root "$REMOTE_ROOT"
     --phase "$TRANSFER_PHASE"
+    "${ORCH_ARGS[@]}"
   )
   if [[ -n "$CASE_ROOT" ]]; then
-    plan_args+=(--case-root "$CASE_ROOT")
+    apply_args+=(--case-root "$CASE_ROOT")
   fi
   if [[ -n "$TRANSFER_STAGE" ]]; then
-    plan_args+=(--stage "$TRANSFER_STAGE")
+    apply_args+=(--stage "$TRANSFER_STAGE")
   fi
-
-  local ops_json
-  ops_json="$(python3 "${plan_args[@]}")" || die "transfer plan failed (see stderr)"
-
-  local op_count
-  op_count="$(python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' <<<"$ops_json")"
-  log "transfer-apply: phase=${TRANSFER_PHASE} ops=${op_count} manifest=${MANIFEST_PATH}"
-
-  local index=0
-  while IFS=$'\t' read -r local_path remote_path; do
-    index=$((index + 1))
-    LOCAL_PATH="$local_path"
-    REMOTE_PATH="$remote_path"
-    log "transfer-apply [${index}/${op_count}] ${TRANSFER_PHASE}: ${LOCAL_PATH} -> ${REMOTE_PATH}"
-    if [[ "$TRANSFER_PHASE" == "upload" ]]; then
-      action_upload
-    else
-      action_download
-    fi
-  done < <(printf '%s' "$ops_json" | python3 -c 'import json,sys
-for op in json.load(sys.stdin):
-    print(op["local"] + "\t" + op["remote"])')
+  if [[ -n "$HOST_ROLE" ]]; then
+    apply_args+=(--host-role "$HOST_ROLE")
+  fi
+  python3 "${apply_args[@]}"
 }
 
 action_download() {
   [[ -n "$LOCAL_PATH" && -n "$REMOTE_PATH" ]] || die "download requires --local-path and --remote-path"
-  local spec remote remote_leaf as_file=0
-  spec="$(resolve_role_spec Data)"
-  remote="${REMOTE_PATH%/}"
-  remote_leaf="$(basename "$remote")"
-  if [[ -f "$LOCAL_PATH" ]]; then
-    as_file=1
-  elif [[ ! -d "$LOCAL_PATH" ]]; then
-    if [[ "$LOCAL_PATH" == *.* || "$remote_leaf" == *.* ]]; then
-      as_file=1
-    fi
+  orchestration_common_args
+  local download_args=(
+    "${SCRIPT_DIR}/hpc_transfer_lib.py" download
+    --local "$LOCAL_PATH"
+    --remote "$REMOTE_PATH"
+    "${ORCH_ARGS[@]}"
+  )
+  if [[ -n "$HOST_ROLE" ]]; then
+    download_args+=(--host-role "$HOST_ROLE")
   fi
-  if [[ "$as_file" -eq 1 ]]; then
-    mkdir -p "$(dirname "$LOCAL_PATH")"
-    transport_scp "$spec" "${spec}:${remote}" "$LOCAL_PATH"
-  else
-    mkdir -p "$LOCAL_PATH"
-    transport_scp "$spec" -r "${spec}:${remote}" "${LOCAL_PATH}/"
-  fi
+  python3 "${download_args[@]}"
 }
 
 action_run() {
   [[ -n "$REMOTE_COMMAND" ]] || die "run requires --remote-command"
-  local spec
-  spec="$(resolve_role_spec Login)"
-  transport_ssh "$spec" "$REMOTE_COMMAND"
+  orchestration_ssh "$(resolve_role Login)" "$REMOTE_COMMAND"
 }
 
 action_quota() {
   [[ -n "$QUOTA_TOOL" ]] || die "config has no quota_tool"
   log "Querying storage quota on ${CLUSTER_LABEL} (${QUOTA_TOOL}) via login node."
-  transport_ssh "$LOGIN_SPEC" "$QUOTA_TOOL"
+  orchestration_ssh Login "$QUOTA_TOOL"
 }
 
 action_quota_json() {
   [[ -n "$QUOTA_TOOL" ]] || die "config has no quota_tool"
-  local raw
+  local raw rc
   set +e
-  raw="$(transport_ssh "$LOGIN_SPEC" "$QUOTA_TOOL" 2>/dev/null)"
-  local rc=$?
+  raw="$(orchestration_ssh Login "$QUOTA_TOOL" 2>/dev/null)"
+  rc=$?
   set -e
-  if [[ "$rc" -ne 0 ]]; then
-    python3 - <<PY
-import json
-print(json.dumps({
-  "status": "failed",
-  "cluster": "${CLUSTER}",
-  "query_command": """${QUOTA_TOOL}""",
-  "error": "remote quota command failed (exit ${rc})",
-}, indent=2))
-PY
-    return 1
-  fi
-  printf '%s\n' "$raw" | python3 "${SCRIPT_DIR}/hpc_quota_lib.py" --cluster "$CLUSTER" --query-command "$QUOTA_TOOL" -
+  printf '%s\n' "$raw" | python3 "${SCRIPT_DIR}/hpc_quota_lib.py" \
+    --cluster "$CLUSTER" \
+    --query-command "$QUOTA_TOOL" \
+    --remote-rc "$rc" \
+    -
 }
 
 case "$ACTION" in
   doctor) action_doctor ;;
-  ensure-session) session_ensure_both ;;
+  ensure-session) orchestration_ensure_session ;;
   session-status) action_session_status ;;
   close-session) session_lib close ;;
   probe-network)
@@ -476,7 +363,7 @@ case "$ACTION" in
     probe_network_ok || die "elevated repair completed but banner still fails"
     ;;
   check-session)
-    session_ensure_both
+    orchestration_ensure_session || die "ensure-session failed"
     action_session_status
     ;;
   upload) action_upload ;;

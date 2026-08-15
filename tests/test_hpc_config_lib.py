@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -67,6 +68,48 @@ class ResolveConfigPathTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError) as ctx:
                 hpc_config_lib.resolve_config_path(repo, "wm1")
             self.assertIn("example.json", str(ctx.exception))
+
+
+class DumpShellVarsTests(unittest.TestCase):
+    def test_dump_includes_nested_ips_and_cluster_label(self) -> None:
+        cfg = {
+            "cluster": "wm2",
+            "cluster_label": "未名二号",
+            "user": "alice",
+            "login_host": "login.example",
+            "data_host": "data.example",
+            "quota_tool": "/lustre/tools/quota",
+            "hpc_endpoints": {"login_ip": "10.0.0.1", "data_ip": "10.0.0.2"},
+        }
+        dump = hpc_config_lib.dump_shell_vars(cfg, cluster_fallback="wm2")
+        self.assertIn("LOGIN_IP=10.0.0.1", dump)
+        self.assertIn("DATA_IP=10.0.0.2", dump)
+        self.assertIn("CLUSTER_LABEL=", dump)
+        self.assertIn("未名二号", dump)
+        self.assertIn("USER_NAME=alice", dump)
+
+    def test_cluster_label_defaults_to_cluster_name(self) -> None:
+        cfg = {
+            "cluster": "wm2",
+            "user": "alice",
+            "login_host": "login.example",
+            "data_host": "data.example",
+            "quota_tool": "/tool",
+        }
+        dump = hpc_config_lib.dump_shell_vars(cfg, cluster_fallback="wm2")
+        self.assertIn("CLUSTER_LABEL=wm2", dump)
+
+    def test_invalid_json_fails_dump_shell_cli(self) -> None:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+            f.write("{ invalid")
+            bad_path = f.name
+        try:
+            rc = hpc_config_lib.main(
+                ["dump-shell", "--config", bad_path, "--cluster", "wm2"]
+            )
+            self.assertNotEqual(rc, 0)
+        finally:
+            os.unlink(bad_path)
 
 
 if __name__ == "__main__":

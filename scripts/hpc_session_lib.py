@@ -275,7 +275,7 @@ class RealSshBackend:
     def open_session(
         self, role: Role, spec: str, hostname: str, token: str, label: str
     ) -> None:
-        del role  # role-specific fields already passed as spec/hostname/token/label
+        del role, token  # role-specific fields already passed as spec/hostname/label
         import hpc_credentials_lib
 
         credentials = hpc_credentials_lib.load_credentials_module(
@@ -304,8 +304,6 @@ class RealSshBackend:
                 spec,
                 "--host-label",
                 hostname,
-                "--probe-host-token",
-                token,
             ],
             env=env,
             check=False,

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import hpc_credentials_lib as cred  # noqa: E402
+import hpc_totp  # noqa: E402
 
 RFC6238_SECRET = "JBSWY3DPEHPK3PXP"
 
@@ -81,6 +83,14 @@ def _module(
     )
     module._test_slept = slept  # type: ignore[attr-defined]
     return module
+
+
+class TotpFoldDeletionTests(unittest.TestCase):
+    def test_totp_module_has_no_public_boundary_wait(self) -> None:
+        self.assertFalse(hasattr(hpc_totp, "generate_totp_with_boundary_wait"))
+
+    def test_totp_module_has_no_cli_entrypoint(self) -> None:
+        self.assertFalse(hasattr(hpc_totp, "main"))
 
 
 class PasswordStatusTests(unittest.TestCase):
@@ -272,6 +282,41 @@ class StoreCredentialsTests(unittest.TestCase):
         with self.assertRaises(cred.PasswordMissingError) as ctx:
             module.retrieve_portal_password()
         self.assertIn("store-credentials", str(ctx.exception))
+
+
+class DpapiPasswordStoreAdapterTests(unittest.TestCase):
+    def test_retrieve_command_dotsources_password_store_ps1(self) -> None:
+        commands: list[str] = []
+
+        def fake_run(argv, **kwargs):
+            command = argv[3]
+            commands.append(command)
+            if "Test-HpcPortalPasswordConfigured" in command:
+                return subprocess.CompletedProcess(argv, 0, stdout="true\n", stderr="")
+            if "Get-HpcPortalPasswordPlain" in command:
+                return subprocess.CompletedProcess(
+                    argv, 0, stdout="portal-secret\n", stderr=""
+                )
+            raise AssertionError("unexpected command: {0}".format(command))
+
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            ps_exe = tmp.name
+        try:
+            store = cred.DpapiPasswordStore(ps_exe, run=fake_run)
+            self.assertEqual(store.retrieve(), "portal-secret")
+        finally:
+            Path(ps_exe).unlink(missing_ok=True)
+
+        retrieve_cmds = [c for c in commands if "Get-HpcPortalPasswordPlain" in c]
+        self.assertEqual(len(retrieve_cmds), 1)
+        retrieve_cmd = retrieve_cmds[0]
+        self.assertIn("hpc_password_store.ps1", retrieve_cmd)
+        self.assertNotIn("SecureStringToBSTR", retrieve_cmd)
+
+    def test_credentials_lib_has_no_inline_decrypt_script(self) -> None:
+        text = (SCRIPTS_DIR / "hpc_credentials_lib.py").read_text(encoding="utf-8")
+        self.assertNotIn("_DPAPI_DECRYPT_PS", text)
+        self.assertNotIn("SecureStringToBSTR", text)
 
 
 class DoctorLinesTests(unittest.TestCase):

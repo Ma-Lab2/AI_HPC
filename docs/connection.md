@@ -25,8 +25,7 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | --- | --- |
 | `scripts/hpc.sh` | WSL 入口 |
 | `scripts/hpc_network_path_lib.py` | 网络路径：SSH banner 探活与失败分类 |
-| `scripts/hpc_credentials_lib.py` | 凭据：门户密码取出、TOTP 生码、配置状态 |
-| `scripts/hpc_totp.py` | TOTP 种子写入 CLI（内部委托凭据模块） |
+| `scripts/hpc_credentials_lib.py` | 凭据：门户密码取出、TOTP 生码（含窗口边界等待）、配置状态 |
 | `scripts/hpc_ssh_kernel.py` | SSH 控制面：选项向量、check/probe/exit |
 | `scripts/hpc_session_lib.py` | 会话就绪 / ensure / status / close |
 | `scripts/hpc_ssh_interactive.py` | PTY：keyboard-interactive 自动填答（凭据模块提供密码与 TOTP 码） |
