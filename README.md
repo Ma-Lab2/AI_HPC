@@ -1,17 +1,16 @@
 # AI_HPC
 
-北大 HPC 三集群（`wm1` / `wmsk1` / `wm2`）连接层：VPN/路由 → SSH 会话（密码 + TOTP）→ 传输 → 远端命令。
+本仓是小组的**共享连接层**：到北大 HPC 三集群（`wm1` / `wmsk1` / `wm2`）的连接。**不是工作面**。算例、求解、日常 agent 会话都在你自己的工作面里做；不要把本仓当成日常打开的 Cursor / agent 主根。
 
-**WSL 原生入口（推荐）：** `scripts/hpc.sh`  
-**Windows 残留入口：** `scripts/hpc_wsl.ps1`（内部 DPAPI 适配器；成员不学习此入口）
+组员 clone 的发布落点是组织仓 [`Ma-Lab2/AI_HPC`](https://github.com/Ma-Lab2/AI_HPC)（Public），不是作者个人私有远端。克隆在清单之前：仓已在 WSL 文件系统上，并且只维护这一棵工作树。
 
-外仓接入见 [`docs/consumer_contract.md`](docs/consumer_contract.md)。连接细节见 [`docs/connection.md`](docs/connection.md)。集群配置见 [`docs/config.md`](docs/config.md)。
+人做完下面的首次清单之后，工作面经外仓指针找到本仓，再由薄封装或用户级 `hpc` 说明书调用 `scripts/hpc.sh`。日常怎么建连、传文件、交作业见那份说明书和 [消费者契约](docs/consumer_contract.md)；本页不抄第二份，也不维护 action 表。
 
-## 首次清单（快速开始）
+## 首次清单
 
 前提：仓已在 WSL 文件系统上，且只有这一棵工作树。克隆在清单之前完成；不必三个集群都配齐。
 
-在仓根依次完成下列六步，之后进入[日常零输入](#日常)。
+在仓根依次完成下列六步，之后进入日常零输入。
 
 ### 1. 集群配置
 
@@ -82,81 +81,15 @@ default_cluster = "wm2"
 ln -s "$PWD/.agents/skills/hpc" ~/.agents/skills/hpc
 ```
 
-所用 agent 若不扫 `~/.agents/skills/`，改链到该产品的用户级 `skills/`，或用其「从本地目录安装/链接」命令。
+所用 agent 若不扫 `~/.agents/skills/`，改链到该产品的用户级 `skills/`，或用其「从本地目录安装/链接」命令：
+
+| 产品 | 非默认发现路径时怎么链 |
+| --- | --- |
+| Cursor | `~/.cursor/skills/hpc` |
+| Claude Code | `~/.claude/skills/hpc`（跟随 symlink） |
+| Copilot | `~/.copilot/skills/hpc`，或 CLI `/skills add` 本仓技能目录 |
+| Gemini CLI | `gemini skills install "$PWD/.agents/skills/hpc" --scope user` 或 `/skills link --scope user` |
 
 **完成：** 在工作面开一次会话，用 `/` 或产品技能列表能看见 `hpc` 技能。
 
-## 日常
-
-首次清单完成后，在工作面经外仓指针或薄封装调用；不必打开本仓。
-
-```bash
-./scripts/hpc.sh --cluster wm2 --action doctor
-./scripts/hpc.sh --cluster wm2 --action ensure-session   # 零输入
-./scripts/hpc.sh --cluster wm2 --action run --remote-command hostname
-./scripts/hpc.sh --cluster wm2 --action quota-json
-```
-
-可选：`./scripts/install_watchdog.sh` 安装 24h 会话 watchdog（`sudo loginctl enable-linger "$USER"` 可登出后继续跑）。
-
-## 传输原语
-
-低层原语（单路径对）：
-
-```bash
-./scripts/hpc.sh --cluster wm2 --action upload \
-  --local-path /path/local --remote-path /remote/path
-
-./scripts/hpc.sh --cluster wm2 --action download \
-  --remote-path /remote/path --local-path /path/local
-```
-
-推荐：外仓算例根的 `hpc_transfer.toml`（`hpc_transfer.v1`）经 `transfer-apply` 批量执行：
-
-```bash
-./scripts/hpc.sh --cluster wm2 --action transfer-apply \
-  --manifest /path/to/case/hpc_transfer.toml \
-  --case-root /path/to/case \
-  --remote-root /lustre/home/USER/jobdir \
-  --phase upload
-
-# stage-keyed download_default 需 --stage
-./scripts/hpc.sh --cluster wm2 --action transfer-apply \
-  --manifest /path/to/case/hpc_transfer.toml \
-  --remote-root /lustre/home/USER/jobdir \
-  --phase download --stage test
-```
-
-```bash
-./scripts/hpc.sh --cluster wm2 --action run --remote-command 'sbatch run.sh'
-./scripts/hpc.sh --cluster wm2 --action quota
-```
-
-## 常用 action
-
-| Action | 说明 |
-| --- | --- |
-| `ensure-session` | 探活 + 必要时修路由 + 建 ControlMaster（TOTP 自动） |
-| `session-status` | data/login：healthy / stale / missing |
-| `store-credentials` | 首次清单：一步存门户密码 + TOTP（无 `--cluster`） |
-| `repair-routes` / `repair-routes-elevated` | 调 Windows 修 `/32`（后者 UAC，可持久化） |
-| `doctor` | WSL / DNS / banner / 会话 / TOTP / DPAPI |
-| `upload` / `download` / `run` / `quota` / `quota-json` | 传输与配额 |
-| `transfer-apply` | 清单驱动批量传输（**仅** WSL `hpc.sh`） |
-| `close-session` | 关闭 ControlMaster |
-
-`set-password` 等仅存在于内部 `hpc_wsl.ps1` DPAPI 适配器；公开存凭据走 `store-credentials`。
-
-## 目录
-
-```text
-configs/           hpc_ai_config.*.example.json（模板）；本地 *.json 见 docs/config.md
-docs/              connection / consumer_contract / config / quota / 稳定性交接
-docs/archive/      本仓归档指针（完整 WSL 方案在 pipeline/docs/archive）
-schemas/           hpc_transfer.v1 · hpc_ai_config.v1
-scripts/           hpc.sh（WSL）、hpc_wsl.ps1（Windows 内部）、hpc_session_lib.py、路由/TOTP；配额见 hpc_quota_lib.py；传输规划见 hpc_transfer_lib.py
-scripts/systemd/   user timer 源文件（watchdog，可选）
-.agents/skills/hpc/  Agent 说明书（须链到 ~/.agents/skills/hpc）
-```
-
-WSL 迁移已归档（2026-08-07）：见 sibling 仓 `pipeline/docs/archive/wsl_migration_20260807_archive.md`。
+清单完成后，日常在工作面，不必打开本仓。
