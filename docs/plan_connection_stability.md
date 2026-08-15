@@ -9,6 +9,7 @@
 | 项 | 状态 |
 |----|------|
 | Windows core 门禁 S1/S2/S5 | **已通过**（wm2，2026-07-13） |
+| WSL core 门禁 S1/S2/S5 | **已通过**（wm2，2026-08-15，`run_matrix.sh` + `hpc.sh`） |
 | connection_smoke（wm2） | **已通过** |
 | WSL 原生路径 + Anycast 开/关 | **已通过**（2026-08-07，`hpc.sh`；不断连） |
 | TOTP 零输入建会话 / watchdog 重建 | **已通过**（2026-08-07） |
@@ -56,6 +57,14 @@ WSL 迁移归档：`pipeline/docs/plan_ai_hpc_wsl_migration_20260807.md`。
 | Q7 | 远程仓 | 私人仓 **AI_HPC** |
 | Q8 | 外仓接入 | **I1+I2** |
 
+### WSL core 门禁报告（wm2 · 2026-08-15）
+
+| 场景 | 结果 | 备注 |
+|------|------|------|
+| S1 | pass | `tests/connection_stability/results/S1_20260815_220848.json` |
+| S2 | pass | 校园 WLAN + Anycast VPN |
+| S5 | pass | `recovery_seconds=4`；经 WSL `run_matrix.sh`，未跑 S6 |
+
 ### Windows core 门禁报告（wm2 · 2026-07-13）
 
 | 场景 | 结果 | 备注 |
@@ -78,4 +87,4 @@ WSL 迁移归档：`pipeline/docs/plan_ai_hpc_wsl_migration_20260807.md`。
 
 ---
 
-*最后更新：2026-08-07 — WSL 路径与 Anycast 门禁归档；S6 tag 仍为可选项*
+*最后更新：2026-08-15 — WSL core 矩阵 S1/S2/S5 通过；S6 tag 仍为可选项*

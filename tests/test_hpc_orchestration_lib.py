@@ -370,6 +370,14 @@ class PayloadRetryTests(unittest.TestCase):
 
 
 class ElevationChannelTests(unittest.TestCase):
+    def test_windows_repair_adapter_uses_execution_policy_bypass(self) -> None:
+        text = (REPO_ROOT / "scripts" / "hpc_orchestration_lib.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("-ExecutionPolicy", text)
+        self.assertIn("Bypass", text)
+        self.assertIn('errors="replace"', text)
+
     def test_sentinel_is_structured_not_english(self) -> None:
         self.assertTrue(
             orch.repair_needs_elevation_from_output(

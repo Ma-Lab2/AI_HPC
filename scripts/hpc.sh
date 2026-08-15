@@ -132,8 +132,8 @@ invoke_windows_action() {
   local ps1
   ps1="$(win_ps1)"
   [[ -x "$POWERSHELL_EXE" || -f "$POWERSHELL_EXE" ]] || die "powershell.exe not found: $POWERSHELL_EXE"
-  log_dim "+ powershell -File ${ps1} -Cluster ${CLUSTER} -Action ${win_action}"
-  "$POWERSHELL_EXE" -NoProfile -File "$ps1" -Cluster "$CLUSTER" -Action "$win_action"
+  log_dim "+ powershell -ExecutionPolicy Bypass -File ${ps1} -Cluster ${CLUSTER} -Action ${win_action}"
+  "$POWERSHELL_EXE" -NoProfile -ExecutionPolicy Bypass -File "$ps1" -Cluster "$CLUSTER" -Action "$win_action"
 }
 
 network_path_lib() {

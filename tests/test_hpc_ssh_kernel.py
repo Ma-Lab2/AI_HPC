@@ -143,7 +143,7 @@ class ControlPlaneTests(unittest.TestCase):
         self.assertTrue(kernel.remote_probe("alice@host.example", "wm2-data"))
         cmd = runner.calls[0]
         self.assertEqual(cmd[0], "timeout")
-        self.assertEqual(cmd[1], "5")
+        self.assertEqual(cmd[1], "15")
         self.assertEqual(cmd[2], "ssh")
         self.assertIn("echo __hpc_probe_ok__; hostname", cmd[-1])
 

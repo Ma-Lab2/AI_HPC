@@ -123,7 +123,7 @@ class WindowsRepairAdapter:
         if not ps1:
             return RepairOutcome(ok=False, needs_elevation=False)
         self._log(
-            "+ powershell -File {0} -Cluster {1} -Action repair-routes".format(
+            "+ powershell -ExecutionPolicy Bypass -File {0} -Cluster {1} -Action repair-routes".format(
                 ps1, self._cluster
             )
         )
@@ -134,6 +134,8 @@ class WindowsRepairAdapter:
                 [
                     self._powershell_exe,
                     "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
                     "-File",
                     ps1,
                     "-Cluster",
@@ -143,6 +145,8 @@ class WindowsRepairAdapter:
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
                 env=env,
             )

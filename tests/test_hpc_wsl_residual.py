@@ -13,6 +13,7 @@ HPC_PASSWORD_STORE = REPO_ROOT / "scripts" / "hpc_password_store.ps1"
 HPC_CREDENTIALS_LIB = REPO_ROOT / "scripts" / "hpc_credentials_lib.py"
 HPC_ROUTE_LIB = REPO_ROOT / "scripts" / "hpc_route_lib.ps1"
 MEASURE_PS1 = REPO_ROOT / "tests" / "connection_stability" / "lib" / "measure.ps1"
+MEASURE_SH = REPO_ROOT / "tests" / "connection_stability" / "lib" / "measure.sh"
 SMOKE_PS1 = REPO_ROOT / "demos" / "connection_smoke" / "validate.ps1"
 CONSUMER_CONTRACT = REPO_ROOT / "docs" / "consumer_contract.md"
 HPC_SH = REPO_ROOT / "scripts" / "hpc.sh"
@@ -84,6 +85,7 @@ class HpcWslResidualTests(unittest.TestCase):
         cls.wsl_text = HPC_WSL.read_text(encoding="utf-8")
         cls.route_lib_text = HPC_ROUTE_LIB.read_text(encoding="utf-8")
         cls.measure_text = MEASURE_PS1.read_text(encoding="utf-8")
+        cls.measure_sh_text = MEASURE_SH.read_text(encoding="utf-8")
         cls.smoke_text = SMOKE_PS1.read_text(encoding="utf-8")
         cls.contract_text = CONSUMER_CONTRACT.read_text(encoding="utf-8")
         cls.hpc_sh_text = HPC_SH.read_text(encoding="utf-8")
@@ -113,6 +115,14 @@ class HpcWslResidualTests(unittest.TestCase):
     def test_stability_harness_uses_hpc_sh(self) -> None:
         self.assertIn("./scripts/hpc.sh", self.measure_text)
         self.assertNotIn("hpc_wsl.ps1", self.measure_text)
+
+    def test_wsl_stability_harness_uses_hpc_sh(self) -> None:
+        self.assertIn("./scripts/hpc.sh", self.measure_sh_text)
+        self.assertNotIn("hpc_wsl.ps1", self.measure_sh_text)
+        self.assertNotIn("wsl.exe", self.measure_sh_text)
+
+    def test_invoke_windows_action_uses_execution_policy_bypass(self) -> None:
+        self.assertIn("-ExecutionPolicy Bypass", self.hpc_sh_text)
 
     def test_smoke_harness_uses_hpc_sh(self) -> None:
         self.assertIn("measure.ps1", self.smoke_text)

@@ -16,7 +16,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 import hpc_config_lib  # noqa: E402
 
 PROBE_MARKER = "__hpc_probe_ok__"
-PROBE_TIMEOUT_SEC = 5
+PROBE_TIMEOUT_SEC = 15
 
 RunResult = subprocess.CompletedProcess[str]
 Runner = Callable[[Sequence[str]], RunResult]
