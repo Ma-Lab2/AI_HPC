@@ -4,17 +4,16 @@
 
 ## 首次设置
 
-```bash
-export AI_HPC_ROOT="${AI_HPC_ROOT:-$PWD}"
-cd "$AI_HPC_ROOT"
+人告诉 agent 学号；agent 复制模板并写入 `user`。wm2 的 `hpc_endpoints` 由本机解析主机名后写入，不要留下模板占位 IP。
 
+```bash
 cp configs/hpc_ai_config.wm2.example.json configs/hpc_ai_config.wm2.json
-# 编辑 user；wm2 等需填 hpc_endpoints 时改 login_ip / data_ip
+# agent 写入 user；wm2 解析 login_ip / data_ip
 
 python3 scripts/validate_config.py configs/hpc_ai_config.wm2.json
 ```
 
-对 `wm1` / `wmsk1` 重复上述步骤（换 cluster 名即可）。
+对 `wm1` / `wmsk1` 重复上述步骤（换 cluster 名即可）。模板原样校验通过不算完成。
 
 ## Schema
 
@@ -40,4 +39,4 @@ python3 scripts/validate_config.py configs/hpc_ai_config.wm2.json
 | --- | --- |
 | `AI_HPC_ROOT` | WSL 仓根（外仓 / 文档推荐） |
 
-勿在脚本中硬编码 `/home/chr/...` 或 `D:\code\...`；以环境变量或脚本相对路径为准。`hpc.sh` 经 `wslpath` 调 Windows 残留入口；提权修路不经第二份仓根。
+勿在脚本中硬编码个人家目录或 Windows 盘路径；以环境变量或脚本相对路径为准。

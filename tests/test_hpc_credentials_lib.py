@@ -226,6 +226,35 @@ class StoreCredentialsTests(unittest.TestCase):
             self.assertEqual(module.totp_seed_status(), cred.TotpSeedStatus.VALID)
             self.assertTrue(seed_path.is_file())
 
+    def test_store_credentials_totp_prompt_names_freeotp_key(self) -> None:
+        store = FakePasswordStore(configured=False)
+        prompts: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            seed_path = Path(tmp) / "totp_seed"
+            module = cred.CredentialsModule(
+                cred.CredentialsConfig(
+                    seed_file=seed_path,
+                    powershell_exe="/bin/false",
+                ),
+                store,
+            )
+
+            def read_secret(prompt: str) -> str:
+                prompts.append(prompt)
+                return RFC6238_SECRET
+
+            cred.store_credentials(
+                module,
+                is_interactive=lambda: True,
+                read_password=lambda _prompt: "portal-secret",
+                read_secret=read_secret,
+            )
+
+        joined = " ".join(prompts)
+        self.assertIn("FreeOTP+", joined)
+        self.assertIn("金钥", joined)
+        self.assertIn("6-digit", joined)
+
     def test_store_credentials_rejects_non_tty(self) -> None:
         module = _module(FakePasswordStore(configured=False), seed=None)
         with self.assertRaises(cred.NonInteractiveError):

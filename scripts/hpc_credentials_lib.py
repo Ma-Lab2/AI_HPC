@@ -20,6 +20,10 @@ import hpc_totp  # noqa: E402
 STORE_CREDENTIALS_HINT = (
     "run ./scripts/hpc.sh --action store-credentials in a WSL terminal"
 )
+PORTAL_PASSWORD_PROMPT = "Portal password: "
+TOTP_SEED_PROMPT = (
+    "TOTP seed (FreeOTP+ 金钥, base32 or otpauth://; not the 6-digit code): "
+)
 
 RunFn = Callable[..., subprocess.CompletedProcess[str]]
 SeedReader = Callable[[], str | None]
@@ -380,11 +384,11 @@ def store_credentials(
 
     get_portal = read_password or getpass.getpass
     get_totp = read_secret or getpass.getpass
-    portal_password = get_portal("Portal password: ")
+    portal_password = get_portal(PORTAL_PASSWORD_PROMPT)
     if not portal_password:
         raise PasswordEmptyError("portal password cannot be empty")
 
-    totp_secret = get_totp("TOTP seed (base32 or otpauth:// URL): ")
+    totp_secret = get_totp(TOTP_SEED_PROMPT)
     if not totp_secret.strip():
         raise TotpSeedMissingError(
             "TOTP seed cannot be empty; {0}".format(STORE_CREDENTIALS_HINT)

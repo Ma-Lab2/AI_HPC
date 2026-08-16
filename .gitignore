@@ -23,6 +23,9 @@ path_cache_*.json
 # OTP timing snapshots (machine-local)
 otp_timing.json
 
+# Architecture scratch (not published)
+.scratch/
+
 # Editor / OS
 .DS_Store
 Thumbs.db

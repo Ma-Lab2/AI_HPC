@@ -24,13 +24,12 @@ WSL（推荐，直调 `hpc.sh`）：
 Windows PowerShell（经 `wsl.exe` 调同一 `hpc.sh`）：
 
 ```powershell
-cd D:\code\AI_HPC
 .\tests\connection_stability\run_matrix.ps1 -Phase core -Cluster wm2
 .\tests\connection_stability\run_matrix.ps1 -Phase full
 ```
 
-Harness 经 WSL `./scripts/hpc.sh` 调用（bash 直调或 PowerShell 经 `wsl.exe`）；不再经 `hpc_wsl.ps1` 走日常 action。
+Harness 经 WSL `./scripts/hpc.sh` 调用（bash 直调或 PowerShell 经 `wsl.exe`）。
 
 报告写入 `tests/connection_stability/results/`（已 gitignore）。
 
-门禁与 git push 策略见 [`docs/plan_connection_stability.md`](../../docs/plan_connection_stability.md)。
+S6 三集群矩阵与 `v0.1-stable` tag 仍为可选项，不是日常门禁。

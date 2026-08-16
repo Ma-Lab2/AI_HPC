@@ -141,11 +141,10 @@ class HpcWslResidualTests(unittest.TestCase):
         self.assertNotIn("hpc_wsl", message)
 
     def test_consumer_contract_wsl_only_calling_pattern(self) -> None:
-        active = self.contract_text.split("## 归档")[0]
-        self.assertNotIn("hpc_wsl.ps1", active)
+        self.assertNotIn("hpc_wsl.ps1", self.contract_text)
         self.assertNotIn("ai_hpc_win_root", self.contract_text)
         self.assertNotIn("AI_HPC_WIN_ROOT", self.contract_text)
-        self.assertIn("hpc.sh", active)
+        self.assertIn("hpc.sh", self.contract_text)
 
     def test_residual_password_actions_use_write_adapter(self) -> None:
         self.assertIn("hpc_password_store.ps1", self.wsl_text)

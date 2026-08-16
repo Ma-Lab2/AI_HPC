@@ -1,95 +1,93 @@
 # AI_HPC
 
-本仓是小组的**共享连接层**：到北大 HPC 三集群（`wm1` / `wmsk1` / `wm2`）的连接。**不是工作面**。算例、求解、日常 agent 会话都在你自己的工作面里做；不要把本仓当成日常打开的 Cursor / agent 主根。
+## 目的
 
-组员 clone 的发布落点是组织仓 [`Ma-Lab2/AI_HPC`](https://github.com/Ma-Lab2/AI_HPC)（Public），不是作者个人私有远端。克隆在清单之前：仓已在 WSL 文件系统上，并且只维护这一棵工作树。
+按[北大 HPC 快速入门](https://hpc.pku.edu.cn/ug/guide/quickstart/)，Linux 和 macOS 用系统自带终端 `ssh` 即可登录集群，而Windows 官方走 Xshell，本机没有同等的 SSH 工作流，本地 agent 也就没法直接控超算。
 
-人做完下面的首次清单之后，工作面经外仓指针找到本仓，再由薄封装或用户级 `hpc` 说明书调用 `scripts/hpc.sh`。日常怎么建连、传文件、交作业见那份说明书和 [消费者契约](docs/consumer_contract.md)；本页不抄第二份，也不维护 action 表。
+本仓通过 Windows 的 WSL 发 SSH，让 Windows 上的 agent 建连、传文件、交作业。为了保持独立，本仓只做连接（`wm1` / `wmsk1` / `wm2`）。
+
+## 方法建议
+
+工作仓库如果放在 Windows 盘，每次读写都要在 Windows 和 WSL 之间中转，会明显变慢。超算相关的仓库建议全部放进 WSL 文件系统（例如 `~/...`），不要放在 `/mnt/c/...`。
+
+WSL2 可以很好地可视化：在 Windows 里直接打开 WSL 中的文件和图即可，不必把仓库拷回 Windows（关于 WSL 的路径正确布置、使用和可视化都可以问 AI，可以让 AI 配置 WSL ）。
+
+## 使用
+
+从 [Ma-Lab2/AI_HPC](https://github.com/Ma-Lab2/AI_HPC) clone 到 **WSL** 后打开一次，让 agent 按下面的首次清单做完配置。人必须亲手做的只有：告诉 agent 学号，以及在自己的 WSL 终端里存一次门户密码和 TOTP 种子。
+
+之后日常只打开工作仓库，需要连超算时直接让 agent 做。
+
+具体命令交给 agent 读仓内文档即可：`.agents/skills/hpc/`、[接入契约](docs/consumer_contract.md)、[集群配置](docs/config.md)、[连接说明](docs/connection.md)。
 
 ## 首次清单
 
-前提：仓已在 WSL 文件系统上，且只有这一棵工作树。克隆在清单之前完成；不必三个集群都配齐。
-
-在仓根依次完成下列六步，之后进入日常零输入。
+仓已在 WSL 文件系统上。不要把工作面根设成本仓。不要用 Cursor 弹窗收密码或种子。
 
 ### 1. 集群配置
 
-从对应 `*.example.json` 复制出本地配置，填 `user`；模板占位 IP（如 wm2 的 `hpc_endpoints`）改成真实地址。至少配一个自己会用的集群。
+人告诉 agent 学号（会出现在登录名里，不是 `wm1` / `wmsk1` / `wm2` 这种集群名）。Agent 从模板复制本地配置、写入学号；wm2 的 `hpc_endpoints` 由本机解析主机名后写入，不要留下模板里的占位 IP。至少一个自己会用的集群。
 
 ```bash
 cp configs/hpc_ai_config.wm2.example.json configs/hpc_ai_config.wm2.json
-# 编辑 user / hpc_endpoints 后：
 python3 scripts/validate_config.py configs/hpc_ai_config.wm2.json
 ```
 
-**完成：** JSON 校验通过；文件不进 git。本步还不存密码、还不连 VPN。
+该 JSON 不进 git。模板原样通过校验不算这一步完成。
 
 ### 2. 存凭据
 
-在 WSL 终端一步存入门户密码与 TOTP 种子（秘密按校园门户一份，不带 `--cluster`）：
+Agent 只给出命令。人到自己的交互式 WSL 终端运行（不带 `--cluster`），不要把密码或种子打进对话：
 
 ```bash
 ./scripts/hpc.sh --action store-credentials
 ```
 
-两次 CLI 提示：先门户密码，再 TOTP 种子（base32 或 `otpauth://` URL）。门户密码仍落 Windows DPAPI；种子落 `~/.local/share/AI_HPC/totp_seed`。
+两次提示：先门户密码，再 TOTP 种子。种子是手机端 FreeOTP+（或同类 authenticator）里该账户的**金钥**（base32 或 `otpauth://`），不是屏幕上滚动的 6 位验证码。
 
-**完成：** 两次提示都收下；之后建连不再问这两样。本步不要求 VPN 已连。禁止秘密进 argv、agent 对话框或 OTP 弹窗；不要打开 `hpc_wsl.ps1` 或另跑 `hpc_totp.py store`。
+### 3. Agent 说明书
 
-### 3. 校园 VPN（Ivanti）
-
-在 **Windows** 上打开 Ivanti 并登录校园 VPN。
-
-**完成：** 校园 VPN 已连通。本步不要求超算 banner 已通。VPN 过期后要人再连，不属日常零输入。
-
-### 4. 一次 UAC 修路
-
-在 WSL 发起提权修路；Windows 弹出 UAC 时同意一次。不要打开 `hpc_wsl.ps1`。
+Agent 代建用户级链接，人不用抄。所用产品若不扫公约路径，再改链到该产品的用户级 `skills/`：
 
 ```bash
-./scripts/hpc.sh --cluster wm2 --action repair-routes-elevated
+ln -s <单仓根>/.agents/skills/hpc ~/.agents/skills/hpc
 ```
 
-（`wm2` 换成已配集群名。）提权进程从 `%LOCALAPPDATA%\AI_HPC\elevated_repair` 暂存跑，不经 UNC 读仓。
-
-**完成：** UAC 已同意；该集群 Data 与 Login 的 SSH banner 通。随后：
+默认处在校园网。配置和凭据就绪后：
 
 ```bash
 ./scripts/hpc.sh --cluster wm2 --action ensure-session
 ```
 
-无提示成功（`session-status` 两侧 healthy）。这是连接层可进日常零输入的证明。
+无提示、两侧 healthy 即进入日常零输入。
 
-### 5. 外仓指针
+### 按需：校园 VPN（Ivanti）
 
-在外仓本地配置（不入库）写上单仓根的 **WSL 路径**。按接入契约 I2，在 `config/hpc.toml`：
+默认使用环境是校园网，不必先开 VPN。只有路径失败为无校园路径或 VPN 过期时，再在 Windows 上打开 Ivanti。
+
+### 按需：UAC 修路
+
+只有失败原因是需提权修路时，才跑下面命令，并在 Windows 系统 UAC 上同意一次。不要 Cursor 弹窗。
+
+```bash
+./scripts/hpc.sh --cluster wm2 --action repair-routes-elevated
+```
+
+### 外仓指针
+
+还没有工作面就跳过。第一次打开工作面时，agent 写入 `config/hpc.toml`（不入库），人不必手抄路径：
 
 ```toml
-ai_hpc_root = "/home/…/AI_HPC"
+ai_hpc_root = "/path/to/AI_HPC"
 default_cluster = "wm2"
 ```
 
 不要写 `ai_hpc_win_root`。
 
-**完成：** 外仓能解析到 WSL 仓根；该文件不进 git。还没有工作面的人，第一次打开工作面时做完这一条。
+## 原理
 
-### 6. 用户级安装 Agent 说明书
+北大 HPC 的 SSH 是 keyboard-interactive（门户密码 + OTP）。Linux / mac 终端可以直接走这条链路；Windows 上用 WSL 当 Linux 环境来发 SSH。
 
-把仓内技能目录链到用户级发现路径。不要把工作面根设成本仓，也不要把整份说明书写进 `AGENTS.md` / `CLAUDE.md`：
+校园 VPN 仍在 Windows。WSL 出站走 Windows NAT；部分 VPN 下要给集群地址钉主机路由，所以路径不通且需提权时才会要一次 UAC 修路。门户密码存在 Windows DPAPI，TOTP 种子存在 WSL 本机；之后建连由本仓自动填答。
 
-```bash
-ln -s "$PWD/.agents/skills/hpc" ~/.agents/skills/hpc
-```
-
-所用 agent 若不扫 `~/.agents/skills/`，改链到该产品的用户级 `skills/`，或用其「从本地目录安装/链接」命令：
-
-| 产品 | 非默认发现路径时怎么链 |
-| --- | --- |
-| Cursor | `~/.cursor/skills/hpc` |
-| Claude Code | `~/.claude/skills/hpc`（跟随 symlink） |
-| Copilot | `~/.copilot/skills/hpc`，或 CLI `/skills add` 本仓技能目录 |
-| Gemini CLI | `gemini skills install "$PWD/.agents/skills/hpc" --scope user` 或 `/skills link --scope user` |
-
-**完成：** 在工作面开一次会话，用 `/` 或产品技能列表能看见 `hpc` 技能。
-
-清单完成后，日常在工作面，不必打开本仓。
+工作仓库用本地指针找到本仓，再调用 `scripts/hpc.sh`。agent 读到用户级 `hpc` 技能后，即可在工作仓库里完成建连、传输和交作业，而不用打开本仓。

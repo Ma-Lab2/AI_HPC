@@ -2,8 +2,7 @@
 
 本文说明如何连上北大 HPC（`wm1` / `wmsk1` / `wm2`），以及开/关 VPN 时如何保持可达。
 
-**现行入口（WSL）：** `scripts/hpc.sh`  
-**Windows 残留入口：** `scripts/hpc_wsl.ps1`（内部 DPAPI 适配器；公开修路走 `hpc.sh`）
+**入口：** `scripts/hpc.sh`
 
 ---
 
@@ -11,7 +10,7 @@
 
 ```text
 hpc.sh (WSL)
-  ├── hpc_network_path_lib.py（banner 探活；失败才 powershell → hpc_route_lib.ps1 修 /32）
+  ├── hpc_network_path_lib.py（banner 探活；失败才修 Windows /32）
   ├── hpc_ssh_kernel.py（控制面选项 / check / probe / exit）
   ├── hpc_session_lib.py（就绪 / ensure / status / close 唯一权威）
   ├── hpc_credentials_lib.py（门户密码取出 / TOTP 生码 / 配置状态）
@@ -29,8 +28,7 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | `scripts/hpc_ssh_kernel.py` | SSH 控制面：选项向量、check/probe/exit |
 | `scripts/hpc_session_lib.py` | 会话就绪 / ensure / status / close |
 | `scripts/hpc_ssh_interactive.py` | PTY：keyboard-interactive 自动填答（凭据模块提供密码与 TOTP 码） |
-| `scripts/hpc_route_lib.ps1` | Windows 侧 banner / 修路由（偶发） |
-| `scripts/hpc_wsl.ps1` | Windows 内部：DPAPI 密码写入、提权修路（由 `hpc.sh` 调用） |
+| `scripts/hpc_route_lib.ps1` | Windows 侧修路由（偶发） |
 
 门户密码：`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`  
 TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
@@ -94,7 +92,7 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 
 ---
 
-## 验收（现行）
+## 验收
 
 ```bash
 ./scripts/hpc.sh --cluster wm2 --action doctor
@@ -103,4 +101,4 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 ./scripts/hpc.sh --cluster wm2 --action run --host-role Data --remote-command hostname
 ```
 
-Windows 残留入口仅保留内部 DPAPI 密码写入与提权修路；日常会话、传输与配额均经 WSL `hpc.sh`。稳定性矩阵见 [`plan_connection_stability.md`](plan_connection_stability.md)。
+稳定性矩阵见 [`tests/connection_stability/README.md`](../tests/connection_stability/README.md)。

@@ -26,7 +26,7 @@
 
 在 login 节点执行配置中的 `quota_tool`。需先有可用 SSH 会话（`ensure-session`）。连接说明见 [`connection.md`](connection.md)。
 
-`quota-json` 由 `scripts/hpc_quota_lib.py` 解析；stdout **仅** JSON，供外仓 preflight 消费。配额 action 不在 Windows 残留入口 `hpc_wsl.ps1` 的公开 interface 内。
+`quota-json` 由 `scripts/hpc_quota_lib.py` 解析；stdout **仅** JSON，供外仓 preflight 消费。
 
 等价于：
 

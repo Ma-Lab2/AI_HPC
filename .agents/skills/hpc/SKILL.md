@@ -25,8 +25,8 @@ description: >-
 | 无校园路径 | 现在到不了校园网 | 连校园网 / 打开 Ivanti |
 | VPN 过期 | 校园 VPN 过期了 | 重连 Ivanti |
 | 需提权修路 | 要改一次路由 | 跑 `"$ai_hpc_root/scripts/hpc.sh" --cluster <集群> --action repair-routes-elevated`，UAC 同意 |
-| 缺首次清单 | 共享连接层还没做完首次配置（缺集群配置、凭据、或还不能无提示 `ensure-session`） | 人做完首次清单；不要代做，不要代填门户密码或 TOTP |
-| 缺外仓指针 | 工作面还没指向共享连接层 | 在 `config/hpc.toml` 写 `ai_hpc_root`（WSL 路径）和 `default_cluster`，不要写 `ai_hpc_win_root` |
+| 缺首次清单 | 共享连接层还没做完首次配置（缺集群配置、凭据、或还不能无提示 `ensure-session`） | 人在自己的 WSL 终端存凭据；不要代做存凭据，不要代填门户密码或 TOTP，不要把这两样打进对话 |
+| 缺外仓指针 | 工作面还没指向共享连接层 | 不必手抄；写入 `config/hpc.toml` 的 `ai_hpc_root`（WSL 路径）和 `default_cluster`，不要写 `ai_hpc_win_root` |
 
 ## 边界
 
@@ -34,8 +34,8 @@ description: >-
 
 建连和传输经 `hpc.sh`（或覆盖同一工作的薄封装），不经 `ssh`/`scp`。
 
-Windows 修路经 `hpc.sh`（如 `repair-routes-elevated`），不经 `hpc_wsl.ps1`。
+Windows 修路经 `hpc.sh`（如 `repair-routes-elevated`）。
 
-门户密码和 TOTP 只走已存的凭据模块。缺凭据按「缺首次清单」交给人，不经对话框收。
+门户密码和 TOTP 只走已存的凭据模块。缺凭据按「缺首次清单」交给人，不经对话框收。缺外仓指针时写入工作面本地配置，人不手抄路径。
 
 科学工作留在工作面，不在共享连接层做。

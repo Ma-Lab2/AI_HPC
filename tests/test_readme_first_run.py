@@ -37,15 +37,27 @@ class ReadmeFirstRunTests(unittest.TestCase):
         markers = [
             "集群配置",
             "存凭据",
+            "Agent 说明书",
             "校园 VPN",
             "Ivanti",
             "UAC",
             "外仓指针",
-            "Agent 说明书",
         ]
         positions = [self.quick_start.find(m) for m in markers]
         self.assertTrue(all(p != -1 for p in positions), msg=markers)
         self.assertEqual(positions, sorted(positions))
+
+    def test_on_demand_vpn_and_uac(self) -> None:
+        self.assertIn("按需：校园 VPN", self.quick_start)
+        self.assertIn("按需：UAC", self.quick_start)
+        self.assertIn("默认处在校园网", self.quick_start)
+        self.assertIn("没有工作面就跳过", self.quick_start)
+
+    def test_totp_prompt_explains_authenticator_key(self) -> None:
+        self.assertIn("FreeOTP+", self.quick_start)
+        self.assertIn("金钥", self.quick_start)
+        creds_step = self.quick_start.split("### 2.", 1)[1].split("### 3.", 1)[0]
+        self.assertIn("6 位", creds_step)
 
     def test_checklist_commands(self) -> None:
         self.assertIn("validate_config.py", self.quick_start)
