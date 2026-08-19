@@ -1,7 +1,21 @@
 #!/usr/bin/env python3
-"""Parse GPFS / Lustre quota tool output into the quota-json schema.
+"""配额 — 集群 quota 工具输出的解析与 quota-json 权威。
 
-Sole parser for quota-json; schema is stable for pipeline / SMILEI consumers.
+行为
+解析 GPFS / Lustre 文本用 `parse_gpfs_quota_output`、`parse_lustre_quota_output`；
+统一转换用 `convert_to_quota_json`；远端退出码包装用 `from_remote`。
+人类可读尺寸用 `human_size_to_bytes`、`bytes_to_human`；
+构造 payload 用 `new_quota_payload`。
+
+不变量
+本模块是 quota-json 的唯一解析权威；不在本机用 du 代替集群 quota 工具。
+stdout 仅 JSON，供外仓 preflight；查询命令在 login 节点经 WSL 入口发起。
+`quota_tool` 路径来自集群配置。
+
+何时必须下钻
+能停：只解析 quota 文本或生成 JSON，或跳到上文公开名字看签名即可。
+读本文件后半：`_` regex / helpers、CLI（`main`）。
+集群配置中的 `quota_tool` 见配置模块公开面；远端执行见日常连接编排公开面。
 """
 
 from __future__ import annotations

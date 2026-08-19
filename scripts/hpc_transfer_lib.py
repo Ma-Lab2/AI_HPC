@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
-"""Plan and apply transfer operations from hpc_transfer.v1 manifests."""
+"""传输清单应用 — hpc_transfer.v1 清单的规划与执行权威。
+
+行为
+规划用 `load_manifest`、`plan_transfer`、`plan_upload_ops`、`plan_download_ops`、
+`plan_from_manifest_path`；执行用 `apply_upload_op`、`apply_download_op`、
+`apply_transfer_ops`、`apply_from_manifest_path`；角色用 `resolve_transfer_role`。
+生产 transport 用 `OrchestrationTransport`（注入日常连接编排）。
+类型：`TransferOp`、`TransferTransport`、`TransferPlanError`、`TransferApplyError`。
+
+不变量
+本模块是传输清单规划与 apply 的唯一权威；载荷经注入 transport，不旁路起 ssh。
+单文件 `upload` / `download` 与 `transfer-apply` 共用同一 apply 规则。
+清单校验委托 `validate_manifest`；网络 path-up 与会话 ensure 属日常连接编排。
+
+何时必须下钻
+能停：只规划或 apply 传输、或跳到上文公开名字看签名即可。
+读本文件后半：`OrchestrationTransport`、`_` helpers、CLI（`main` / argparse）。
+载荷与 path-up / ensure 见日常连接编排公开面；清单 schema 见 `schemas/hpc_transfer.v1.json`。
+"""
 
 from __future__ import annotations
 

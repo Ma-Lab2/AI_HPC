@@ -1,5 +1,22 @@
 #!/usr/bin/env python3
-"""SSH control kernel — single authority for OpenSSH control-plane options and probes."""
+"""SSH 控制核 — OpenSSH 控制面选项、探活与 socket 身份的权威。
+
+行为
+构造用 `kernel_config_from_mapping`、`load_kernel`；选项向量用 `ssh_option_vector`；
+socket 路径用 `socket_path_for`；探活判定用 `probe_passed`。
+运行时用 `SshControlKernel`：`control_check`、`remote_probe`、`exit_master`、
+`remove_stale_socket`；读选项用 `option_vector`。类型：`KernelConfig`。
+常量：`PROBE_MARKER`、`PROBE_TIMEOUT_SEC`。
+
+不变量
+本模块独占 OpenSSH 控制面；返回 control / probe 事实，不分类 `healthy` / `stale` / `missing`。
+核不跑载荷 ssh / scp；会话就绪见会话模块；载荷 retry 见日常连接编排。
+
+何时必须下钻
+能停：只取选项向量或做 control / probe / exit，或跳到上文公开名字看签名即可。
+读本文件后半：`SshControlKernel` 内部、`_default_runner`、CLI（`main` / argparse）。
+会话就绪见会话模块公开面；载荷执行见日常连接编排公开面。
+"""
 
 from __future__ import annotations
 

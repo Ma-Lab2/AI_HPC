@@ -1,5 +1,24 @@
 #!/usr/bin/env python3
-"""Network path module — SSH banner reachability for Data/Login endpoints."""
+"""网络路径 — Data 与 Login 端点 SSH banner 可达性的权威。
+
+行为
+加载用 `load_network_path_module`；构造配置用 `network_path_config_from_mapping`。
+探测用 `probe_path`、`probe_endpoint_banner`、`NetworkPathModule.probe`；
+失败分类用 `classify_failure`、`NetworkPathModule.classify`、`failure_message`；
+doctor 行用 `NetworkPathModule.format_doctor_lines`、`gather_adapter_facts`。
+辅助：`banner_ident_ok`、`probe_targets`、`default_tcp_connect`。
+类型：`NetworkPathConfig`、`PathProbeResult`、`NetworkFailureReason`、`AdapterFacts`。
+
+不变量
+本模块独占 banner 可达与三态失败原因；两端 banner 都通才算 path-up。
+不分类会话就绪三态；wait 循环与无提权修路编排属日常连接编排；不自动 UAC。
+
+何时必须下钻
+能停：只探 banner、分类失败或格式化 doctor 行，或跳到上文公开名字看签名即可。
+读本文件后半：`NetworkPathModule` 内部、`_` helpers、CLI（`main` / argparse）。
+打开碎片：`scripts/hpc_route_lib.ps1`（Windows 修路，本模块不跑提权 repair）。
+会话就绪见会话模块公开面；path-up wait 见日常连接编排公开面。
+"""
 
 from __future__ import annotations
 

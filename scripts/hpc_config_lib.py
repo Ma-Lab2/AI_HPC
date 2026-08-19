@@ -1,5 +1,22 @@
 #!/usr/bin/env python3
-"""Load and validate per-cluster AI_HPC connection configs (hpc_ai_config.v1)."""
+"""集群配置 — 每集群 hpc_ai_config.v1 的加载与校验权威。
+
+行为
+加载用 `load_config`；路径解析用 `resolve_config_path`、`default_config_path`、
+`example_config_path`；校验用 `validate_config`；读键用 `config_get`；
+WSL 入口标量导出用 `dump_shell_vars`。常量：`VALID_CLUSTERS`、`SCHEMA_PATH`。
+
+不变量
+本模块是集群连接配置的唯一加载权威；同一进程应只 `load_config` 一次再传 mapping。
+仓库只提交 `*.example.json`；成员本地 `hpc_ai_config.<cluster>.json` 不入库。
+`hpc.sh` 是 CLI adapter，不是公开面；Windows 修路读本机同份 JSON，不经 WSL Python 提权。
+
+何时必须下钻
+能停：只加载、校验或解析配置路径，或跳到上文公开名字看签名即可。
+读本文件后半：`_` helpers、CLI（`main` / argparse）。
+打开碎片：无。
+权威 schema 见 `schemas/hpc_ai_config.v1.json`；字段说明见 `docs/config.md`。
+"""
 
 from __future__ import annotations
 
