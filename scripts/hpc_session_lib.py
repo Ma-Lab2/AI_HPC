@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
-"""SSH session readiness module — single authority for Data/Login ControlMaster sessions."""
+"""会话模块 — Data 与 Login 两侧 SSH ControlMaster 会话就绪的权威。
+
+行为
+调用方经 `load_session_module` 取得 `SessionModule`；查状态用 `role_status`、
+`is_role_healthy`、`format_status_lines`；确保就绪用 `ensure_role`、`ensure_both`；
+关闭用 `close`。构造或注入用 `session_config_from_mapping`；三态判定用 `classify_status`。
+生产 SSH 后端用 `RealSshBackend`。类型：`SessionConfig`、`SessionState`、`RoleStatus`、`Role`。
+
+不变量
+本模块是 Data 与 Login 会话就绪的唯一权威；不碰校园网路径、VPN 或路由修路。
+每侧三态：`healthy`（控制 + 远端探活 OK）、`stale`（控制在但探活失败）、`missing`（无可用控制）。
+`ensure_*` 在缺失或陈旧时重建；`is_role_healthy` 对探活失败会重试一次；`role_status` 不重试。
+
+何时必须下钻
+能停：只查、确保或关闭会话，或跳到上文公开名字看签名即可。
+读本文件后半：`RealSshBackend`、`_` helpers、CLI（`main` / argparse）。
+打开碎片：`scripts/hpc_ssh_interactive.py`（建连助手，keyboard-interactive 自动填答）。
+凭据取出见凭据模块公开面；OpenSSH 控制面见 SSH 控制核公开面。
+"""
 
 from __future__ import annotations
 
