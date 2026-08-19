@@ -14,6 +14,17 @@ SKILL_MD = SKILL_DIR / "SKILL.md"
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
+def _markdown_section(body: str, heading: str) -> str:
+    matches = list(re.finditer(r"^## (.+)$", body, re.MULTILINE))
+    for index, match in enumerate(matches):
+        if match.group(1) != heading:
+            continue
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
+        return body[start:end]
+    return ""
+
+
 def parse_frontmatter(text: str) -> dict[str, str]:
     if not text.startswith("---\n"):
         raise ValueError("SKILL.md must start with YAML frontmatter")
@@ -67,10 +78,10 @@ class HpcSkillTests(unittest.TestCase):
         self.assertEqual(self.frontmatter.get("name"), "hpc")
         self.assertNotIn("disable-model-invocation", self.frontmatter)
         description = self.frontmatter.get("description", "")
-        for trigger in ("建连", "传文件", "远端命令", "配额", "交作业"):
+        for trigger in ("建连", "传文件", "远端命令", "配额", "交作业", "改连接层 module"):
             with self.subTest(trigger=trigger):
                 self.assertIn(trigger, description)
-        for skip in ("改代码", "画图", "写论文"):
+        for skip in ("求解器本地改代码", "画图", "写论文"):
             with self.subTest(skip=skip):
                 self.assertIn(skip, description)
         self.assertIn("不触发", description)
@@ -101,15 +112,36 @@ class HpcSkillTests(unittest.TestCase):
         self.assertIn("不维护 action", self.body)
 
     def test_pointer_then_wrapper_then_wsl_entry(self) -> None:
-        pointer = self.body.find("读外仓指针")
-        thin_wrapper = self.body.find("封装优先")
-        direct = self.body.find("直调 WSL 入口")
+        daily = _markdown_section(self.body, "每次")
+        pointer = daily.find("读外仓指针")
+        thin_wrapper = daily.find("封装优先")
+        direct = daily.find("直调 WSL 入口")
         self.assertNotEqual(pointer, -1)
         self.assertNotEqual(thin_wrapper, -1)
         self.assertNotEqual(direct, -1)
         self.assertLess(pointer, thin_wrapper)
         self.assertLess(thin_wrapper, direct)
-        self.assertIn("单仓根", self.body)
+        self.assertIn("单仓根", daily)
+        self.assertNotIn("公开面", daily)
+
+    def test_edit_module_branch_is_independent(self) -> None:
+        headings = re.findall(r"^## (.+)$", self.body, re.MULTILINE)
+        self.assertIn("改连接层 module", headings)
+        self.assertIn("每次", headings)
+        self.assertNotEqual(headings.index("改连接层 module"), headings.index("每次"))
+        branch = _markdown_section(self.body, "改连接层 module")
+        self.assertIn("公开面", branch)
+        self.assertIn("行为", branch)
+        self.assertIn("不变量", branch)
+        self.assertIn("何时必须下钻", branch)
+        self.assertIn("外仓指针", branch)
+        self.assertIn("单仓根", branch)
+        self.assertIn("ai_hpc_root", branch)
+        self.assertIn("$ai_hpc_root/scripts/", branch)
+        self.assertIn("不维护八文件名单", branch)
+
+    def test_repo_root_has_no_editor_instruction_files(self) -> None:
+        self.assertFalse((REPO_ROOT / "AGENTS.md").exists())
 
 
 if __name__ == "__main__":
