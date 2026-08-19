@@ -13,9 +13,11 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 
 SECTION_TITLES = ("行为", "不变量", "何时必须下钻")
 
-# Gate roster grows in follow-up tickets; issue #9 starts with session only.
+# Gate roster grows in follow-up tickets (#9 session, #11 credentials + orchestration).
 GATED_MODULE_FILES = [
     SCRIPTS_DIR / "hpc_session_lib.py",
+    SCRIPTS_DIR / "hpc_credentials_lib.py",
+    SCRIPTS_DIR / "hpc_orchestration_lib.py",
 ]
 
 

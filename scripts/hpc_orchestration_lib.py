@@ -1,5 +1,27 @@
 #!/usr/bin/env python3
-"""Daily connection orchestration — path-up wait, unprivileged repair, payload retry."""
+"""日常连接编排模块 — path-up 等待、无提权修路与载荷重试。
+
+行为
+调用方经 `load_daily_orchestration` 取得 `DailyOrchestration`；
+确保会话用 `ensure_session`；载荷用 `ssh`、`put`、`get`。
+生产 adapter：`WindowsRepairAdapter`、`OpenSshPayloadAdapter`、`SystemClock`；
+elevation 判定用 `repair_needs_elevation_from_output`。
+类型：`PayloadResult`、`RepairOutcome`、`PathUnreachable`、`SessionEnsureFailed`、`Role`。
+常量：`WAIT_INTERVAL_SEC`、`WAIT_MAX_SEC`、`REPAIR_NEEDS_ELEVATION_SENTINEL`。
+
+不变量
+本模块独占首次 path-up 的 `--wait`、无提权修路、以及 ssh/put/get 同一套「失败则再修一次、不再 wait」retry。
+不自动 UAC；不把 doctor / `probe-network` / 人发起的 `repair-routes-elevated` 收进来。
+会话就绪见会话模块；OpenSSH 控制面见 SSH 控制核；banner 与失败三态见网络路径模块。
+
+何时必须下钻
+能停：只确保会话或跑 ssh/put/get，或跳到上文公开名字看签名即可。
+读本文件后半：`_` helpers、CLI（`main` / argparse）。
+打开碎片：`scripts/hpc_wsl.ps1`（Windows 修路 adapter）；
+`scripts/hpc_route_lib.ps1`（路由修法）；
+`scripts/hpc_repair_routes_elevated.ps1`（提权修路，人发起，不归本模块）。
+`hpc.sh` 只做 CLI adapter。
+"""
 
 from __future__ import annotations
 

@@ -1,5 +1,28 @@
 #!/usr/bin/env python3
-"""Credentials module — portal password retrieve and TOTP code generation."""
+"""凭据模块 — 门户密码取出、TOTP 生码与配置状态。
+
+行为
+调用方经 `load_credentials_module` 取得 `CredentialsModule`；
+查配置用 `password_is_configured`、`totp_seed_status`、`totp_auto_fill_available`、`format_doctor_lines`；
+取出密码用 `retrieve_portal_password`；生 TOTP 用 `generate_totp_code`；
+TTY 录入用 `store_credentials`。构造用 `credentials_config_from_env`；
+生产密码 store 用 `DpapiPasswordStore`。类型：`CredentialsConfig`、`TotpSeedStatus`、`PasswordStore`；
+异常：`PasswordMissingError`、`PasswordEmptyError`、`TotpSeedMissingError`、`TotpSeedInvalidError`、`NonInteractiveError`。
+常量：`STORE_CREDENTIALS_HINT`。
+
+不变量
+本模块是门户密码取出与 TOTP 生码的唯一权威；不碰会话就绪、SSH 控制面或校园网路径。
+密码经 Windows DPAPI adapter 存取；TOTP crypto 与生码等待不对外第二套 CLI。
+doctor 只问配置是否有效，种子明文不对调用方暴露。
+
+何时必须下钻
+能停：只查配置、取出密码或生 TOTP，或跳到上文公开名字看签名即可。
+读本文件后半：`DpapiPasswordStore`、`_` helpers、CLI（`main` / argparse）。
+打开碎片：`scripts/hpc_password_store.ps1`（DPAPI 存取）；
+`scripts/hpc_totp.py`（TOTP crypto，非公开面）；
+`scripts/hpc_ssh_interactive.py`（建连助手取凭据填答）。
+会话就绪见会话模块公开面。
+"""
 
 from __future__ import annotations
 
