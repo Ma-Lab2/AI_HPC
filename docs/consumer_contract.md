@@ -1,6 +1,6 @@
 # 外仓接入契约
 
-AI_HPC 只负责连接三个北大 HPC 集群（`wm1`、`wmsk1`、`wm2`）。求解器仓通过本契约调用连接层，不在 AI_HPC 内引用外仓路径。
+AI_HPC 只负责连接三个北大 HPC 集群（`wm1`、`wmsk1`、`wm2`）。求解器仓通过本契约调用连接层，外仓的算例路径与个人配置由调用方保存。
 
 ## 调用
 
@@ -15,7 +15,7 @@ ai_hpc_root = "/path/to/AI_HPC"
 default_cluster = "wm2"
 ```
 
-首次清单在共享连接层仓内完成：人告诉 agent 学号并写入集群配置；人在自己的 WSL 终端跑 `./scripts/hpc.sh --action store-credentials`（无 `--cluster`）；agent 代建说明书链接。详见仓根 `README.md`。
+首次接入先完成[首次配置](setup.md)。
 
 ## Action
 
@@ -30,6 +30,12 @@ default_cluster = "wm2"
 | `quota` / `quota-json` | 存储配额 |
 | `close-session` | 关闭 ControlMaster |
 | `store-credentials` | 首次清单：一步存门户密码 + TOTP（无 `--cluster`） |
+
+## 计算产物回收
+
+生成、下载或保留计算产物前，调用方先按[计算数据保留规则](../../pipeline/docs/data-retention.md)确定文件范围。在超算提取精简结果后，将所需的小结果写入传输清单。需要本地保存计算大文件时，先取得用户针对文件范围与用途的特别批准。
+
+`download` 与 `transfer-apply` 执行调用方给出的传输范围。命令成功、清单校验通过和已有下载项都只表示技术条件满足。调用方负责核对本次回收授权及产物的远端来源。
 
 ## 传输清单（hpc_transfer.v1）
 
@@ -46,6 +52,8 @@ default_cluster = "wm2"
 
 ## 验收
 
+原后续项中的 wm1 / wmsk1 多集群 smoke 仍待实际验收。
+
 ```bash
 ./scripts/hpc.sh --cluster wm2 --action doctor
 ./scripts/hpc.sh --cluster wm2 --action ensure-session
@@ -56,8 +64,3 @@ python3 scripts/validate_manifest.py --manifest schemas/hpc_transfer.v1.example.
   --remote-root /lustre/home/USER/jobdir \
   --phase upload
 ```
-
-## 后续
-
-1. 多集群 smoke：wm1 / wmsk1
-2. 外仓算例根放置 `hpc_transfer.toml`，经 `transfer-apply` 上传/下载

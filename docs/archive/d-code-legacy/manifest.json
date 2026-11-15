@@ -1,0 +1,326 @@
+{
+  "source_root": "/mnt/d/code/AI_HPC",
+  "source_head": "938a32d3650e7174371274da1b20ca5fe4d0bc6e",
+  "created_utc": "2026-11-15T08:18:38.511981+00:00",
+  "files": [
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/windows-session-fixes.patch",
+      "size": 5440,
+      "sha256": "39dd7555e0753a37c4537117fceda63847d71a50cc1ae414522e67fe924008c8",
+      "transformation": "unified diff against 938a32d3650e7174371274da1b20ca5fe4d0bc6e with CRLF normalized to LF",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/scripts/hpc_otp_session_window.ps1",
+          "size": 6587,
+          "sha256": "7bbc028cb3a8492ab33aa56a536752d90fb97a53dbfab9c8027b96232edd3eb2"
+        },
+        {
+          "source": "/mnt/d/code/AI_HPC/scripts/hpc_route_lib.ps1",
+          "size": 35699,
+          "sha256": "2838a99d458b05c32d8b3f1c484b03e477de8934b65d6d2a9a8d4b568c8a1dbd"
+        },
+        {
+          "source": "/mnt/d/code/AI_HPC/scripts/hpc_session_lib.ps1",
+          "size": 15190,
+          "sha256": "8c0375d17fe02a2e1a1372800822dd60ccfa6967a98608f0c7df0b1e42aa1927"
+        },
+        {
+          "source": "/mnt/d/code/AI_HPC/scripts/hpc_ssh_interactive.py",
+          "size": 9782,
+          "sha256": "d49a68d52c3b51c566043c489239928a305b40f92999ca44dbca17c8ea2b2a19"
+        },
+        {
+          "source": "/mnt/d/code/AI_HPC/scripts/hpc_wsl.ps1",
+          "size": 26341,
+          "sha256": "fa313d037ae28eabcc3f2d61bc64705c239330f48fe06cbe2b6b1d21c14e0be8"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_check_ldd.sh",
+      "size": 177,
+      "sha256": "62688968ce5df7b0ffb2855263141b72d20373e55c8194c1a17b39edd7a48cf4",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_check_ldd.sh",
+          "size": 177,
+          "sha256": "62688968ce5df7b0ffb2855263141b72d20373e55c8194c1a17b39edd7a48cf4"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_debug_test.sh",
+      "size": 615,
+      "sha256": "d7b5a79baae8c35bea016a51082309404631331c53df090ec952920a43a66c5b",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_debug_test.sh",
+          "size": 615,
+          "sha256": "d7b5a79baae8c35bea016a51082309404631331c53df090ec952920a43a66c5b"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_libfabric_test.sh",
+      "size": 871,
+      "sha256": "8e5e59a4590a84026d9c968d9fc777b52081d6890b93733a73be79e1bdf243b0",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_libfabric_test.sh",
+          "size": 871,
+          "sha256": "8e5e59a4590a84026d9c968d9fc777b52081d6890b93733a73be79e1bdf243b0"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_libfabric_test2.sh",
+      "size": 942,
+      "sha256": "a657454a44daaf2766131cfff14c810b2663a51f54b0d5546cf252729c405d6b",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_libfabric_test2.sh",
+          "size": 942,
+          "sha256": "a657454a44daaf2766131cfff14c810b2663a51f54b0d5546cf252729c405d6b"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_prebuild.sh",
+      "size": 385,
+      "sha256": "1b7ad7ce2f225f1bdcd7ae12577fc69184370d6833fa1f07615a876cda3291cd",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_prebuild.sh",
+          "size": 385,
+          "sha256": "1b7ad7ce2f225f1bdcd7ae12577fc69184370d6833fa1f07615a876cda3291cd"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_smilei_build.sh",
+      "size": 1143,
+      "sha256": "964d5118135f665df794d4dc87a630f706c37768edb7366607b64837fdd65749",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_smilei_build.sh",
+          "size": 1143,
+          "sha256": "964d5118135f665df794d4dc87a630f706c37768edb7366607b64837fdd65749"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_smilei_build_anaconda_mpi.sh",
+      "size": 1156,
+      "sha256": "393e54e3073082715b70d56ff4cd8ae4e027833f8b4f0b3a6c582f52db666513",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_smilei_build_anaconda_mpi.sh",
+          "size": 1156,
+          "sha256": "393e54e3073082715b70d56ff4cd8ae4e027833f8b4f0b3a6c582f52db666513"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_smilei_build_mpich.sh",
+      "size": 1334,
+      "sha256": "8fa18f47eed476bb12a1c01068117cd51c3446ee8c954ed987033794879a2534",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_smilei_build_mpich.sh",
+          "size": 1334,
+          "sha256": "8fa18f47eed476bb12a1c01068117cd51c3446ee8c954ed987033794879a2534"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_smilei_build_mpich2.sh",
+      "size": 1123,
+      "sha256": "5d7107872af1a5f06fa97837c884815df36744a2641013552c30497e43346474",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_smilei_build_mpich2.sh",
+          "size": 1123,
+          "sha256": "5d7107872af1a5f06fa97837c884815df36744a2641013552c30497e43346474"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_smilei_build_mpich3.sh",
+      "size": 1111,
+      "sha256": "3861be93ff227d9c9d8b70c2b6b0d596e4094a2381b24dc931389cabcbf6f379",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_smilei_build_mpich3.sh",
+          "size": 1111,
+          "sha256": "3861be93ff227d9c9d8b70c2b6b0d596e4094a2381b24dc931389cabcbf6f379"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_smilei_build_v2.sh",
+      "size": 1258,
+      "sha256": "db2fe736a3e0f500d7dad4778a1e1706cfd57ec8fbabbf95e22df67921bf4876",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_smilei_build_v2.sh",
+          "size": 1258,
+          "sha256": "db2fe736a3e0f500d7dad4778a1e1706cfd57ec8fbabbf95e22df67921bf4876"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_test_direct.sh",
+      "size": 1308,
+      "sha256": "28b3084416aec2ae60ca71480c06cd677e2d7851dd8c38b809463a4b83c5b0a3",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_test_direct.sh",
+          "size": 1308,
+          "sha256": "28b3084416aec2ae60ca71480c06cd677e2d7851dd8c38b809463a4b83c5b0a3"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_test_shm.sh",
+      "size": 1283,
+      "sha256": "722bc1a31b7581367af88738750576657847fa31d2757cdbbed4f856cac5655e",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_test_shm.sh",
+          "size": 1283,
+          "sha256": "722bc1a31b7581367af88738750576657847fa31d2757cdbbed4f856cac5655e"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_test_srun.sh",
+      "size": 1295,
+      "sha256": "db12bb0bbae83b8c67435e602fc6150868b6b6506804309a4cf45faed188e2f5",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_test_srun.sh",
+          "size": 1295,
+          "sha256": "db12bb0bbae83b8c67435e602fc6150868b6b6506804309a4cf45faed188e2f5"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_test_srun2.sh",
+      "size": 1322,
+      "sha256": "422bce8a49b6b81c45fcb42311563ac52742e54e4735c9c4a7d02e1e14c64bcb",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_test_srun2.sh",
+          "size": 1322,
+          "sha256": "422bce8a49b6b81c45fcb42311563ac52742e54e4735c9c4a7d02e1e14c64bcb"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/build-scripts/tmp_test_v4.sh",
+      "size": 1455,
+      "sha256": "7ede29d1b25cac4f8850b493b7d7f6ee13e852a96c78d44c0611ae0291efabd7",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tmp_test_v4.sh",
+          "size": 1455,
+          "sha256": "7ede29d1b25cac4f8850b493b7d7f6ee13e852a96c78d44c0611ae0291efabd7"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/connection-results/S1_20260713_190913.json",
+      "size": 256,
+      "sha256": "c85a34472c3e17e1b5de26cbd3d7eae3f4fa4255c8ae6e51cd4e4847825520e4",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tests/connection_stability/results/S1_20260713_190913.json",
+          "size": 256,
+          "sha256": "c85a34472c3e17e1b5de26cbd3d7eae3f4fa4255c8ae6e51cd4e4847825520e4"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/connection-results/S1_20260713_191905.json",
+      "size": 256,
+      "sha256": "c85a34472c3e17e1b5de26cbd3d7eae3f4fa4255c8ae6e51cd4e4847825520e4",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tests/connection_stability/results/S1_20260713_191905.json",
+          "size": 256,
+          "sha256": "c85a34472c3e17e1b5de26cbd3d7eae3f4fa4255c8ae6e51cd4e4847825520e4"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/connection-results/S2_20260713_191451.json",
+      "size": 256,
+      "sha256": "51486f983fbceac9e28f4c384a7f9b9a1e6edc012eb988a287d24da532a8618a",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tests/connection_stability/results/S2_20260713_191451.json",
+          "size": 256,
+          "sha256": "51486f983fbceac9e28f4c384a7f9b9a1e6edc012eb988a287d24da532a8618a"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/connection-results/S2_20260713_191911.json",
+      "size": 256,
+      "sha256": "d9df654ea58e9b42a990f4fa518bc1bfbe6909834bb7983f367d0bcf2b34a844",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tests/connection_stability/results/S2_20260713_191911.json",
+          "size": 256,
+          "sha256": "d9df654ea58e9b42a990f4fa518bc1bfbe6909834bb7983f367d0bcf2b34a844"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/connection-results/S5_20260713_191638.json",
+      "size": 244,
+      "sha256": "c3e8ae464113bb4e88278923068b339e9b6a6a5abd1be7c234f33bd96d36adc0",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tests/connection_stability/results/S5_20260713_191638.json",
+          "size": 244,
+          "sha256": "c3e8ae464113bb4e88278923068b339e9b6a6a5abd1be7c234f33bd96d36adc0"
+        }
+      ]
+    },
+    {
+      "target": "/home/chr/HPC/AI_HPC/docs/archive/d-code-legacy/connection-results/S5_20260713_191927.json",
+      "size": 244,
+      "sha256": "c3e8ae464113bb4e88278923068b339e9b6a6a5abd1be7c234f33bd96d36adc0",
+      "transformation": "byte-copy",
+      "sources": [
+        {
+          "source": "/mnt/d/code/AI_HPC/tests/connection_stability/results/S5_20260713_191927.json",
+          "size": 244,
+          "sha256": "c3e8ae464113bb4e88278923068b339e9b6a6a5abd1be7c234f33bd96d36adc0"
+        }
+      ]
+    }
+  ]
+}

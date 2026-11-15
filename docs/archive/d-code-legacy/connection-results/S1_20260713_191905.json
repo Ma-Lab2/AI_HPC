@@ -1,0 +1,11 @@
+﻿{
+    "vpn_state":  "campus_wlan_no_anycast",
+    "scenario":  "S1",
+    "o2_seconds":  0,
+    "recovery_seconds":  0,
+    "o2a_seconds":  0,
+    "pass":  true,
+    "cluster":  "wm2",
+    "otp_popup_count":  0,
+    "session_healthy":  true
+}

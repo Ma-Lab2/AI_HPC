@@ -1,0 +1,136 @@
+--- a/scripts/hpc_otp_session_window.ps1
++++ b/scripts/hpc_otp_session_window.ps1
+@@ -43,8 +43,8 @@
+ $RouteLib = Join-Path $ScriptDir "hpc_route_lib.ps1"
+ 
+ Set-Location $RepoRoot
++. $RouteLib
+ . $SessionLib
+-. $RouteLib
+ Initialize-HpcSessionLib -ConfigPath $Config -ScriptsRoot $ScriptDir
+ Initialize-HpcRouteLib -ConfigPath $Config
+ 
+--- a/scripts/hpc_route_lib.ps1
++++ b/scripts/hpc_route_lib.ps1
+@@ -13,7 +13,25 @@
+ $script:HpcTcpTimeoutSec = 5
+ $script:HpcBannerTimeoutSec = 5
+ $script:HpcCredentialDirectory = Join-Path $env:LOCALAPPDATA "AI_HPC"
+-$script:HpcPathCacheTtlSec = 180
++$script:HpcPathCacheTtlSec = 86400
++
++function ConvertFrom-OpenSshDurationSeconds {
++    param(
++        [Parameter(Mandatory = $true)][string]$Duration
++    )
++    if ($Duration -notmatch "^([1-9][0-9]*)([smhdw])$") {
++        throw "Invalid OpenSSH duration '$Duration'."
++    }
++    $amount = [int]$Matches[1]
++    switch ($Matches[2]) {
++        "s" { return $amount }
++        "m" { return $amount * 60 }
++        "h" { return $amount * 3600 }
++        "d" { return $amount * 86400 }
++        "w" { return $amount * 604800 }
++    }
++    throw "Invalid OpenSSH duration '$Duration'."
++}
+ $script:HpcNetworkPathCacheUntil = $null
+ $script:HpcSessionPathCacheUntil = $null
+ $script:HpcPathCacheVpnFingerprint = $null
+@@ -200,6 +218,12 @@
+     $script:HpcTcpPort = [int](Get-Prop $cfg "hpc_tcp_port" 22)
+     $script:HpcTcpTimeoutSec = [int](Get-Prop $cfg "hpc_tcp_timeout_sec" 3)
+     $script:HpcBannerTimeoutSec = [int](Get-Prop $cfg "hpc_banner_timeout_sec" 4)
++
++    $controlPersist = [string](Get-Prop $cfg "control_persist" "24h")
++    if ($controlPersist -notmatch "^[1-9][0-9]*[smhdw]$") {
++        throw "Invalid control_persist '$controlPersist'."
++    }
++    $script:HpcPathCacheTtlSec = ConvertFrom-OpenSshDurationSeconds $controlPersist
+ 
+     $cache = Read-HpcEndpointCache -Cluster $script:HpcCluster
+     if ($null -ne $cache -and
+--- a/scripts/hpc_session_lib.ps1
++++ b/scripts/hpc_session_lib.ps1
+@@ -92,6 +92,12 @@
+     if ($controlPersist -notmatch "^[1-9][0-9]*[smhdw]$") {
+         throw "Invalid control_persist '$controlPersist'."
+     }
++    if (-not (Get-Command ConvertFrom-OpenSshDurationSeconds -ErrorAction SilentlyContinue)) {
++        throw "ConvertFrom-OpenSshDurationSeconds is unavailable. Load hpc_route_lib.ps1 before hpc_session_lib.ps1."
++    }
++    $persistSeconds = ConvertFrom-OpenSshDurationSeconds $controlPersist
++    $serverAliveInterval = 60
++    $serverAliveCountMax = [Math]::Max(3, [int][Math]::Ceiling($persistSeconds / $serverAliveInterval))
+ 
+     $user = [string](Get-Prop $cfg "user")
+     $loginHost = [string](Get-Prop $cfg "login_host")
+@@ -122,7 +128,7 @@
+     $script:HpcLoginProbeToken = $loginToken
+     $script:HpcLoginSpec = "$user@$loginHost"
+     $script:HpcDataSpec = "$user@$dataHost"
+-    $script:HpcSshControlOptions = "-o PreferredAuthentications=keyboard-interactive,password -o PubkeyAuthentication=no -o ControlMaster=auto -o ControlPersist=$controlPersist -o ControlPath=~/.ssh/pku_hpc_cm/%r@%h:%p -o ServerAliveInterval=60 -o ServerAliveCountMax=3 -o TCPKeepAlive=yes"
++    $script:HpcSshControlOptions = "-o PreferredAuthentications=keyboard-interactive,password -o PubkeyAuthentication=no -o ControlMaster=auto -o ControlPersist=$controlPersist -o ControlPath=~/.ssh/pku_hpc_cm/%r@%h:%p -o ServerAliveInterval=$serverAliveInterval -o ServerAliveCountMax=$serverAliveCountMax -o TCPKeepAlive=yes"
+     $script:HpcSessionInitialized = $true
+ }
+ 
+--- a/scripts/hpc_ssh_interactive.py
++++ b/scripts/hpc_ssh_interactive.py
+@@ -24,6 +24,22 @@
+ MAX_PASSWORD_RETRIES = 3
+ SELECT_TIMEOUT_SEC = 0.05
+ WAIT_HEARTBEAT_SEC = 1.0
++SERVER_ALIVE_INTERVAL_SEC = 60
++OPENSSH_DURATION = re.compile(r"^([1-9][0-9]*)([smhdw])$")
++DURATION_MULTIPLIERS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
++
++
++def parse_openssh_duration_seconds(value: str) -> int:
++    match = OPENSSH_DURATION.fullmatch(value)
++    if not match:
++        raise ValueError(f"Invalid OpenSSH duration: {value}")
++    amount = int(match.group(1))
++    return amount * DURATION_MULTIPLIERS[match.group(2)]
++
++
++def server_alive_count_max(persist: str, interval: int = SERVER_ALIVE_INTERVAL_SEC) -> int:
++    seconds = parse_openssh_duration_seconds(persist)
++    return max(3, (seconds + interval - 1) // interval)
+ 
+ 
+ def append_timing_event(event: str, **fields: object) -> None:
+@@ -62,6 +78,7 @@
+ 
+ 
+ def ssh_base_options(control_path: str, persist: str) -> list[str]:
++    alive_count_max = server_alive_count_max(persist)
+     return [
+         "-o",
+         "PreferredAuthentications=keyboard-interactive,password",
+@@ -74,9 +91,9 @@
+         "-o",
+         f"ControlPath={control_path}",
+         "-o",
+-        "ServerAliveInterval=60",
+-        "-o",
+-        "ServerAliveCountMax=3",
++        f"ServerAliveInterval={SERVER_ALIVE_INTERVAL_SEC}",
++        "-o",
++        f"ServerAliveCountMax={alive_count_max}",
+         "-o",
+         "TCPKeepAlive=yes",
+     ]
+--- a/scripts/hpc_wsl.ps1
++++ b/scripts/hpc_wsl.ps1
+@@ -166,8 +166,8 @@
+ 
+     $SessionLib = Join-Path $PSScriptRoot "hpc_session_lib.ps1"
+     $RouteLib = Join-Path $PSScriptRoot "hpc_route_lib.ps1"
++    . $RouteLib
+     . $SessionLib
+-    . $RouteLib
+     Initialize-HpcSessionLib -ConfigPath $Config -ScriptsRoot $PSScriptRoot
+     Initialize-HpcRouteLib -ConfigPath $Config
+     $SshControlOptions = Get-HpcSshControlOptionsString

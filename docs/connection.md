@@ -2,22 +2,14 @@
 
 本文说明如何连上北大 HPC（`wm1` / `wmsk1` / `wm2`），以及开/关 VPN 时如何保持可达。
 
-**入口：** `scripts/hpc.sh`
+操作入口为 `scripts/hpc.sh`，首次配置见[配置清单](setup.md)。
 
----
 
 ## 实际链路（WSL 原生）
 
-```text
-hpc.sh (WSL)
-  ├── hpc_network_path_lib.py（banner 探活；失败才修 Windows /32）
-  ├── hpc_ssh_kernel.py（控制面选项 / check / probe / exit）
-  ├── hpc_session_lib.py（就绪 / ensure / status / close 唯一权威）
-  ├── hpc_credentials_lib.py（门户密码取出 / TOTP 生码 / 配置状态）
-  └── 重建：hpc_ssh_interactive.py（keyboard-interactive 自动填答；凭据来自凭据模块）
-```
 
-VPN 留在 Windows；NAT 下 Windows `/32` 主机路由对 WSL 出站同等生效。  
+
+VPN 留在 Windows；NAT 下 Windows `/32` 主机路由对 WSL 出站同等生效。
 systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `loginctl enable-linger`。
 
 | 组件 | 作用 |
@@ -30,10 +22,8 @@ systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `lo
 | `scripts/hpc_ssh_interactive.py` | PTY：keyboard-interactive 自动填答（凭据模块提供密码与 TOTP 码） |
 | `scripts/hpc_route_lib.ps1` | Windows 侧修路由（偶发） |
 
-门户密码：`%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`  
-TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
+门户密码保存于 `%LOCALAPPDATA%\AI_HPC\hpc_password.dpapi`，TOTP 种子保存于 `~/.local/share/AI_HPC/totp_seed`（mode 600）。
 
----
 
 ## 就绪标准
 
@@ -44,7 +34,6 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 
 部分 VPN（如 Anycast）会出现 TCP:22 通、banner/kex 被 reset → 用校园网关 `/32` 绕开。
 
----
 
 ## VPN 与主机路由
 
@@ -60,7 +49,6 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 
 写/删路由需管理员时走 `repair-routes-elevated`（UAC）；提权默认持久 `/32`。UAC 前把 helper、`hpc_route_lib.ps1` 与当前集群配置拷到 `%LOCALAPPDATA%\AI_HPC\elevated_repair`；提权进程只读该暂存，不经 UNC 读 WSL 仓。
 
----
 
 ## 建会话（WSL）
 
@@ -71,7 +59,6 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 
 有 TOTP 种子且门户密码已配置时零输入（data + login 各由建连助手自动应答 keyboard-interactive）。无种子则交互手输 OTP。
 
----
 
 ## 常用诊断
 
@@ -90,7 +77,6 @@ TOTP 种子：`~/.local/share/AI_HPC/totp_seed`（mode 600）
 | `stale` | control 在、probe 失败 |
 | `missing` | 无可用会话 |
 
----
 
 ## 验收
 
