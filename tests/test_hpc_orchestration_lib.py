@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Sequence
 from unittest import mock
@@ -177,6 +178,36 @@ def _module(
         log=lambda _msg: None,
     )
     return module, path_gate, repair, payload, clock, backend
+
+
+class OpenSshPayloadAdapterTests(unittest.TestCase):
+    def test_scp_uses_uppercase_port_for_upload_and_download(self) -> None:
+        for port in (22, 2222):
+            with self.subTest(port=port):
+                adapter = orch.OpenSshPayloadAdapter(replace(_session_cfg(), tcp_port=port))
+                with mock.patch.object(orch, "_run_inherited", return_value=orch.PayloadResult(0, b"", b"")) as run:
+                    adapter.put("Data", "local file", "/remote/file", recursive=True)
+                    adapter.get("Data", "/remote/file", "local file")
+                for call in run.call_args_list:
+                    command = call.args[0]
+                    self.assertEqual(command[0], "scp")
+                    self.assertNotIn("-p", command)
+                    self.assertEqual(command[command.index("-P") + 1], str(port))
+                self.assertEqual(run.call_args_list[0].args[0][-3:],
+                                 ["-r", "local file", "alice@wm2-data.pku.edu.cn:/remote/file"])
+                self.assertEqual(run.call_args_list[1].args[0][-2:],
+                                 ["alice@wm2-data.pku.edu.cn:/remote/file", "local file"])
+
+    def test_ssh_keeps_lowercase_port_and_shared_control_options(self) -> None:
+        adapter = orch.OpenSshPayloadAdapter(replace(_session_cfg(), tcp_port=2222))
+        with mock.patch.object(orch, "_run_inherited", return_value=orch.PayloadResult(0, b"", b"")) as run:
+            adapter.ssh("Login", ["hostname"])
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], "ssh")
+        self.assertNotIn("-P", command)
+        self.assertEqual(command[command.index("-p") + 1], "2222")
+        self.assertIn("ControlPath=/tmp/cm/%r@%h:%p", command)
+        self.assertEqual(command[-2:], ["alice@wm2-login.pku.edu.cn", "hostname"])
 
 
 class EnsureSessionTests(unittest.TestCase):

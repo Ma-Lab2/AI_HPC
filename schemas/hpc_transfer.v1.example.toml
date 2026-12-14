@@ -1,7 +1,7 @@
 # Example hpc_transfer.toml (schema_version = 1)
 # Place at: <case_root>/hpc_transfer.toml
 # Validate:
-#   python3 scripts/validate_manifest.py --manifest <case_root>/hpc_transfer.toml
+#   ./scripts/hpc.sh --action manifest-validate --manifest <case_root>/hpc_transfer.toml
 # Apply (WSL):
 #   ./scripts/hpc.sh --cluster wm2 --action transfer-apply \
 #     --manifest <case_root>/hpc_transfer.toml \
@@ -9,7 +9,7 @@
 #   ./scripts/hpc.sh --cluster wm2 --action transfer-apply \
 #     --manifest <case_root>/hpc_transfer.toml \
 #     --remote-root /lustre/home/USER/jobdir --phase download --stage test
-# Note: glob entries (e.g. smilei-test-*.out below) fail transfer-apply v1; use explicit paths or low-level download.
+# Note: remote glob entries in download_default (e.g. smilei-test-*.out) are expanded on the cluster during transfer-apply; local globs are rejected, and download_optional is not fetched by transfer-apply.
 
 schema_version = 1
 

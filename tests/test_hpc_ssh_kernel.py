@@ -80,6 +80,24 @@ class OptionVectorTests(unittest.TestCase):
         port_index = opts.index("-p")
         self.assertEqual(opts[port_index + 1], "22")
 
+    def test_scp_option_vector_uses_uppercase_port_and_shared_control_options(self) -> None:
+        for port in (22, 2222):
+            with self.subTest(port=port):
+                kernel = _kernel(tcp_port=port)
+                ssh_opts = kernel.option_vector
+                scp_opts = kernel.scp_option_vector
+                self.assertEqual(scp_opts, hpc_ssh_kernel.scp_option_vector(kernel.config))
+                self.assertNotIn("-p", scp_opts)
+                self.assertNotIn("-P", ssh_opts)
+                self.assertEqual(scp_opts[scp_opts.index("-P") + 1], str(port))
+                self.assertEqual(scp_opts[:-2], ssh_opts[:-2])
+
+    def test_scp_option_vector_returns_defensive_copy(self) -> None:
+        kernel = _kernel(tcp_port=2222)
+        first = kernel.scp_option_vector
+        first.append("-v")
+        self.assertNotIn("-v", kernel.scp_option_vector)
+
 
 class ProbePredicateTests(unittest.TestCase):
     def test_passes_on_stdout_marker_and_token(self) -> None:

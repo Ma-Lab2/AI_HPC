@@ -191,7 +191,9 @@ class OpenSshPayloadAdapter:
             control_dir=session_config.control_dir,
             tcp_port=session_config.tcp_port,
         )
-        self._opts = hpc_ssh_kernel.SshControlKernel(kernel_cfg).option_vector
+        kernel = hpc_ssh_kernel.SshControlKernel(kernel_cfg)
+        self._opts = kernel.option_vector
+        self._scp_opts = kernel.scp_option_vector
         self._config = session_config
 
     def ssh(self, role: Role, argv: Sequence[str]) -> PayloadResult:
@@ -207,7 +209,7 @@ class OpenSshPayloadAdapter:
         recursive: bool = False,
     ) -> PayloadResult:
         spec = self._config.spec_for(role)
-        cmd = ["scp", *self._opts]
+        cmd = ["scp", *self._scp_opts]
         if recursive:
             cmd.append("-r")
         cmd.extend([local_path, "{0}:{1}".format(spec, remote_path)])
@@ -222,7 +224,7 @@ class OpenSshPayloadAdapter:
         recursive: bool = False,
     ) -> PayloadResult:
         spec = self._config.spec_for(role)
-        cmd = ["scp", *self._opts]
+        cmd = ["scp", *self._scp_opts]
         if recursive:
             cmd.append("-r")
         cmd.extend(["{0}:{1}".format(spec, remote_path), local_path])

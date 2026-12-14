@@ -13,13 +13,24 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 
 SECTION_TITLES = ("行为", "不变量", "何时必须下钻")
 
-# Gate roster grows in follow-up tickets (#9 session, #10 ssh kernel + network path, #11 credentials + orchestration).
+# All eight ADR connection-layer public-surface modules.
 GATED_MODULE_FILES = [
     SCRIPTS_DIR / "hpc_session_lib.py",
     SCRIPTS_DIR / "hpc_ssh_kernel.py",
     SCRIPTS_DIR / "hpc_network_path_lib.py",
     SCRIPTS_DIR / "hpc_credentials_lib.py",
     SCRIPTS_DIR / "hpc_orchestration_lib.py",
+    SCRIPTS_DIR / "hpc_transfer_lib.py",
+    SCRIPTS_DIR / "hpc_quota_lib.py",
+    SCRIPTS_DIR / "hpc_config_lib.py",
+]
+
+# Non-public implementation fragments and thin CLI wrappers in scripts/.
+INTERNAL_HELPER_FILES = [
+    SCRIPTS_DIR / "hpc_ssh_interactive.py",
+    SCRIPTS_DIR / "hpc_totp.py",
+    SCRIPTS_DIR / "validate_config.py",
+    SCRIPTS_DIR / "validate_manifest.py",
 ]
 
 
@@ -55,6 +66,21 @@ class PublicSurfaceGateTests(unittest.TestCase):
                 for title in SECTION_TITLES:
                     self.assertIn(title, sections, msg=path.name)
                     self.assertTrue(sections[title], msg="{0} section {1} is empty".format(path.name, title))
+
+    def test_all_scripts_python_files_are_accounted_for(self) -> None:
+        gated = {p.name for p in GATED_MODULE_FILES}
+        internal = {p.name for p in INTERNAL_HELPER_FILES}
+        self.assertEqual(gated & internal, set(), "file listed in both gated and internal sets")
+
+        actual = {p.name for p in SCRIPTS_DIR.glob("*.py")}
+        self.assertEqual(
+            actual,
+            gated | internal,
+            msg="Every scripts/*.py module must be gated or explicitly declared internal",
+        )
+        for name in sorted(actual):
+            if name.startswith("hpc_") and name.endswith("_lib.py"):
+                self.assertIn(name, gated, msg="hpc_*_lib.py module must be gated")
 
 
 if __name__ == "__main__":

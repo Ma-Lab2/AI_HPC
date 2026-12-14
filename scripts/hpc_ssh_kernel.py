@@ -2,10 +2,10 @@
 """SSH 控制核 — OpenSSH 控制面选项、探活与 socket 身份的权威。
 
 行为
-构造用 `kernel_config_from_mapping`、`load_kernel`；选项向量用 `ssh_option_vector`；
+构造用 `kernel_config_from_mapping`、`load_kernel`；选项向量用 `ssh_option_vector`、`scp_option_vector`；
 socket 路径用 `socket_path_for`；探活判定用 `probe_passed`。
 运行时用 `SshControlKernel`：`control_check`、`remote_probe`、`exit_master`、
-`remove_stale_socket`；读选项用 `option_vector`。类型：`KernelConfig`。
+`remove_stale_socket`；读选项用 `option_vector`、`scp_option_vector`。类型：`KernelConfig`。
 常量：`PROBE_MARKER`、`PROBE_TIMEOUT_SEC`。
 
 不变量
@@ -65,7 +65,7 @@ def kernel_config_from_mapping(
     )
 
 
-def ssh_option_vector(config: KernelConfig) -> list[str]:
+def _common_option_vector(config: KernelConfig) -> list[str]:
     return [
         "-o",
         "PreferredAuthentications=keyboard-interactive,password",
@@ -83,9 +83,16 @@ def ssh_option_vector(config: KernelConfig) -> list[str]:
         "ServerAliveCountMax=3",
         "-o",
         "TCPKeepAlive=yes",
-        "-p",
-        str(config.tcp_port),
     ]
+
+
+def ssh_option_vector(config: KernelConfig) -> list[str]:
+    return [*_common_option_vector(config), "-p", str(config.tcp_port)]
+
+
+def scp_option_vector(config: KernelConfig) -> list[str]:
+    # scp uses -P for the TCP port; -p means preserve file attributes.
+    return [*_common_option_vector(config), "-P", str(config.tcp_port)]
 
 
 def socket_path_for(config: KernelConfig, hostname: str) -> Path:
@@ -122,6 +129,7 @@ class SshControlKernel:
         self._config = config
         self._runner = runner or _default_runner
         self._opts = ssh_option_vector(config)
+        self._scp_opts = scp_option_vector(config)
 
     @property
     def config(self) -> KernelConfig:
@@ -130,6 +138,10 @@ class SshControlKernel:
     @property
     def option_vector(self) -> list[str]:
         return list(self._opts)
+
+    @property
+    def scp_option_vector(self) -> list[str]:
+        return list(self._scp_opts)
 
     def control_check(self, spec: str) -> bool:
         proc = self._runner(["ssh", *self._opts, "-O", "check", spec])
@@ -176,7 +188,8 @@ def load_kernel(
 
 def _cmd_options(args: argparse.Namespace) -> int:
     kernel = load_kernel(args.config, control_dir=args.control_dir)
-    for opt in kernel.option_vector:
+    opts = kernel.scp_option_vector if args.target == "scp" else kernel.option_vector
+    for opt in opts:
         print(opt)
     return 0
 
@@ -185,9 +198,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AI_HPC SSH control kernel.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    options_p = sub.add_parser("options", help="Print SSH option vector (one per line)")
+    options_p = sub.add_parser("options", help="Print SSH/SCP option vector (one per line)")
     options_p.add_argument("--config", type=Path, required=True)
     options_p.add_argument("--control-dir", default=None)
+    options_p.add_argument(
+        "--for",
+        dest="target",
+        choices=("ssh", "scp"),
+        default="ssh",
+        help="Target OpenSSH tool (default: ssh).",
+    )
     options_p.set_defaults(func=_cmd_options)
 
     args = parser.parse_args(argv)

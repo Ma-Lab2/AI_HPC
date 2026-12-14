@@ -16,19 +16,23 @@ REMOTE_COMMAND=""
 HOST_ROLE=""
 CONFIG_PATH=""
 MANIFEST_PATH=""
+SCHEMA_PATH=""
 CASE_ROOT=""
 REMOTE_ROOT=""
 TRANSFER_PHASE="upload"
 TRANSFER_STAGE=""
 WAIT_NETWORK=0
+HELP_REQUESTED=0
 
 usage() {
   cat <<'EOF'
 Usage: hpc.sh --action <name> [options]
        hpc.sh --cluster wm1|wmsk1|wm2 --action <name> [options]
+       hpc.sh manifest-validate [--manifest] PATH [--schema PATH]
 
 Actions:
   store-credentials      save portal password + TOTP seed (no --cluster)
+  manifest-validate      validate hpc_transfer.toml against hpc_transfer.v1 (no --cluster)
   ensure-session, session-status, close-session, check-session, doctor
   upload, download, transfer-apply, run, quota, quota-json
   repair-routes, repair-routes-elevated
@@ -37,7 +41,8 @@ Options:
   --local-path PATH
   --remote-path PATH
   --remote-command CMD
-  --manifest PATH        transfer-apply: hpc_transfer.toml
+  --manifest PATH        manifest-validate / transfer-apply: hpc_transfer.toml
+  --schema PATH          manifest-validate: optional hpc_transfer.v1.json override
   --case-root PATH       transfer-apply: defaults to manifest parent dir
   --remote-root PATH     transfer-apply: remote job/case root (POSIX)
   --phase upload|download transfer-apply phase (default: upload)
@@ -48,10 +53,35 @@ Options:
 EOF
 }
 
+usage_manifest_validate() {
+  cat <<'EOF'
+Usage: hpc.sh --action manifest-validate --manifest PATH [--schema PATH]
+       hpc.sh manifest-validate [--manifest] PATH [--schema PATH]
+
+Validate an hpc_transfer.toml manifest against the AI_HPC hpc_transfer.v1 schema.
+Does not require --cluster.
+
+Options:
+  --manifest PATH        Path to hpc_transfer.toml (or positional PATH)
+  --schema PATH          Optional path to hpc_transfer.v1.json (defaults to repo schema)
+  -h, --help             Show this help message and exit
+
+Exit codes:
+  0  Manifest is valid (stdout: OK summary)
+  1  Manifest failed schema/structural validation (stderr: INVALID + errors)
+  2  File not found or TOML parse error (stderr: ERROR)
+EOF
+}
+
 die() { echo "ERROR: $*" >&2; exit 1; }
 # Status chatter always on stderr so stdout stays clean for capture (quota-json / pipeline).
 log() { echo "$*" >&2; }
 log_dim() { echo "$*" >&2; }
+
+if [[ $# -gt 0 && "$1" == "manifest-validate" ]]; then
+  ACTION="manifest-validate"
+  shift
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -60,7 +90,8 @@ while [[ $# -gt 0 ]]; do
     --local-path) LOCAL_PATH="${2:-}"; shift 2 ;;
     --remote-path) REMOTE_PATH="${2:-}"; shift 2 ;;
     --remote-command) REMOTE_COMMAND="${2:-}"; shift 2 ;;
-    --manifest) MANIFEST_PATH="${2:-}"; shift 2 ;;
+    --manifest) [[ $# -ge 2 ]] || die "--manifest requires a value"; MANIFEST_PATH="$2"; shift 2 ;;
+    --schema) [[ $# -ge 2 ]] || die "--schema requires a value"; SCHEMA_PATH="$2"; shift 2 ;;
     --case-root) CASE_ROOT="${2:-}"; shift 2 ;;
     --remote-root) REMOTE_ROOT="${2:-}"; shift 2 ;;
     --phase) TRANSFER_PHASE="${2:-}"; shift 2 ;;
@@ -68,15 +99,32 @@ while [[ $# -gt 0 ]]; do
     --host-role) HOST_ROLE="${2:-}"; shift 2 ;;
     --config) CONFIG_PATH="${2:-}"; shift 2 ;;
     --wait) WAIT_NETWORK=1; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) die "unknown argument: $1" ;;
+    -h|--help) HELP_REQUESTED=1; shift ;;
+    -*) die "unknown argument: $1" ;;
+    *)
+      if [[ "$ACTION" == "manifest-validate" && -z "$MANIFEST_PATH" ]]; then
+        MANIFEST_PATH="$1"
+        shift
+      else
+        die "unknown argument: $1"
+      fi
+      ;;
   esac
 done
+
+if [[ "$HELP_REQUESTED" -eq 1 ]]; then
+  if [[ "$ACTION" == "manifest-validate" ]]; then
+    usage_manifest_validate
+  else
+    usage
+  fi
+  exit 0
+fi
 
 [[ -n "$ACTION" ]] || { usage; die "--action is required"; }
 
 case "$ACTION" in
-  doctor|ensure-session|session-status|close-session|upload|download|transfer-apply|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session|store-credentials) ;;
+  doctor|ensure-session|session-status|close-session|upload|download|transfer-apply|manifest-validate|run|quota|quota-json|repair-routes|repair-routes-elevated|probe-network|check-session|store-credentials) ;;
   connect)
     die "Action 'connect' is deprecated. Use: ./scripts/hpc.sh --cluster $CLUSTER --action ensure-session"
     ;;
@@ -94,6 +142,15 @@ if [[ "$ACTION" == "store-credentials" ]]; then
   }
   credentials_lib store-credentials || die "store-credentials failed"
   exit 0
+fi
+
+if [[ "$ACTION" == "manifest-validate" ]]; then
+  [[ -n "$MANIFEST_PATH" ]] || die "manifest-validate requires --manifest"
+  validate_args=("${SCRIPT_DIR}/validate_manifest.py" "$MANIFEST_PATH")
+  if [[ -n "$SCHEMA_PATH" ]]; then
+    validate_args+=(--schema "$SCHEMA_PATH")
+  fi
+  exec python3 "${validate_args[@]}"
 fi
 
 [[ -n "$CLUSTER" ]] || die "--cluster is required for action '$ACTION'"
@@ -188,32 +245,6 @@ orchestration_ssh() {
   shift
   orchestration_common_args
   python3 "${SCRIPT_DIR}/hpc_orchestration_lib.py" ssh "${ORCH_ARGS[@]}" --role "$role" -- "$@"
-}
-
-orchestration_put() {
-  local role="$1"
-  local local_path="$2"
-  local remote_path="$3"
-  local recursive="${4:-0}"
-  orchestration_common_args
-  local put_args=(put "${ORCH_ARGS[@]}" --role "$role" --local "$local_path" --remote "$remote_path")
-  if [[ "$recursive" -eq 1 ]]; then
-    put_args+=(--recursive)
-  fi
-  python3 "${SCRIPT_DIR}/hpc_orchestration_lib.py" "${put_args[@]}"
-}
-
-orchestration_get() {
-  local role="$1"
-  local remote_path="$2"
-  local local_path="$3"
-  local recursive="${4:-0}"
-  orchestration_common_args
-  local get_args=(get "${ORCH_ARGS[@]}" --role "$role" --remote "$remote_path" --local "$local_path")
-  if [[ "$recursive" -eq 1 ]]; then
-    get_args+=(--recursive)
-  fi
-  python3 "${SCRIPT_DIR}/hpc_orchestration_lib.py" "${get_args[@]}"
 }
 
 resolve_role() {
@@ -331,7 +362,7 @@ action_quota_json() {
   [[ -n "$QUOTA_TOOL" ]] || die "config has no quota_tool"
   local raw rc
   set +e
-  raw="$(orchestration_ssh Login "$QUOTA_TOOL" 2>/dev/null)"
+  raw="$(orchestration_ssh Login "$QUOTA_TOOL")"
   rc=$?
   set -e
   printf '%s\n' "$raw" | python3 "${SCRIPT_DIR}/hpc_quota_lib.py" \

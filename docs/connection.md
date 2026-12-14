@@ -9,7 +9,7 @@
 
 
 
-VPN 留在 Windows；NAT 下 Windows `/32` 主机路由对 WSL 出站同等生效。
+VPN 留在 Windows；NAT 下 Windows `/32` 主机路由对 WSL 出站同等生效。  
 systemd user timer（`install_watchdog.sh`）每 5min `ensure-session`；需 `loginctl enable-linger`。
 
 | 组件 | 作用 |

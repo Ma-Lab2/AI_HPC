@@ -136,7 +136,8 @@ def _resolve_item(
     case_root: Path,
     remote_root: str,
     context: str,
-    reject_globs: bool,
+    reject_local_globs: bool,
+    reject_remote_globs: bool,
 ) -> TransferOp:
     local_rel = item.get("local", "")
     remote_rel = item.get("remote", "")
@@ -144,12 +145,15 @@ def _resolve_item(
         raise TransferPlanError("{0}: missing non-empty 'local'".format(context))
     if not isinstance(remote_rel, str) or not remote_rel.strip():
         raise TransferPlanError("{0}: missing non-empty 'remote'".format(context))
-    if reject_globs and (_has_glob(local_rel) or _has_glob(remote_rel)):
+    if reject_local_globs and _has_glob(local_rel):
         raise TransferPlanError(
-            "{0}: glob patterns are not supported in transfer-apply v1 "
-            "(local={1!r}, remote={2!r}); use explicit paths or low-level download".format(
-                context, local_rel, remote_rel
-            )
+            "{0}: glob patterns are not supported in local paths "
+            "(local={1!r}, remote={2!r})".format(context, local_rel, remote_rel)
+        )
+    if reject_remote_globs and _has_glob(remote_rel):
+        raise TransferPlanError(
+            "{0}: glob patterns are not supported in remote upload paths "
+            "(local={1!r}, remote={2!r})".format(context, local_rel, remote_rel)
         )
     return {
         "local": _join_local(case_root, local_rel),
@@ -200,7 +204,8 @@ def plan_upload_ops(
                 case_root=case_root,
                 remote_root=remote_root,
                 context="upload[{0}]".format(index),
-                reject_globs=False,
+                reject_local_globs=False,
+                reject_remote_globs=True,
             )
         )
     return ops
@@ -221,7 +226,8 @@ def plan_download_ops(
                 case_root=case_root,
                 remote_root=remote_root,
                 context="download[{0}]".format(index),
-                reject_globs=True,
+                reject_local_globs=True,
+                reject_remote_globs=False,
             )
         )
     return ops
@@ -276,14 +282,35 @@ def _remote_parent(remote_path: str) -> str:
     return "/" if parent == "." else parent
 
 
+def _local_target_is_file(local_path: str) -> bool:
+    local = Path(local_path)
+    if local.is_file():
+        return True
+    if local.is_dir():
+        return False
+    if local_path.endswith("/") or (os.sep != "/" and local_path.endswith(os.sep)):
+        return False
+    local_leaf = local.name
+    if local_leaf in ("", ".", ".."):
+        return False
+    return "." in local_leaf
+
+
 def _guess_download_as_file(local_path: str, remote_path: str) -> bool:
     local = Path(local_path)
     if local.is_file():
         return True
     if local.is_dir():
         return False
+    if local_path.endswith("/") or (os.sep != "/" and local_path.endswith(os.sep)):
+        return False
+    if remote_path.endswith("/"):
+        return False
+    local_leaf = local.name
+    if local_leaf in ("", ".", ".."):
+        return False
     remote_leaf = os.path.basename(remote_path.rstrip("/"))
-    return "." in local_path or "." in remote_leaf
+    return "." in local_leaf or "." in remote_leaf
 
 
 def resolve_transfer_role(host_role: Optional[str], default: Role = "Data") -> Role:
@@ -336,19 +363,85 @@ def apply_upload_op(
     return transport.put(role, str(local), remote, recursive=False)
 
 
-def apply_download_op(
+def _remote_glob_expand_cmd(remote_pattern: str) -> str:
+    script = (
+        'import glob, os, sys; '
+        'print("\\n".join('
+        '(p.rstrip("/") + "/" if os.path.isdir(p) else p) '
+        'for p in sorted(glob.glob(sys.argv[1]))))'
+    )
+    return "python3 -c {0} {1}".format(
+        shlex.quote(script),
+        shlex.quote(remote_pattern),
+    )
+
+
+def _apply_concrete_download_op(
     transport: TransferTransport,
     role: Role,
     local_path: str,
     remote_path: str,
 ) -> PayloadResult:
     remote = remote_path.rstrip("/")
-    if _guess_download_as_file(local_path, remote):
+    if _guess_download_as_file(local_path, remote_path):
         Path(local_path).parent.mkdir(parents=True, exist_ok=True)
         return transport.get(role, remote, local_path, recursive=False)
 
-    Path(local_path).mkdir(parents=True, exist_ok=True)
-    return transport.get(role, remote, "{0}/".format(local_path), recursive=True)
+    local_clean = local_path.rstrip("/") or "/"
+    Path(local_clean).mkdir(parents=True, exist_ok=True)
+    return transport.get(role, remote, "{0}/".format(local_clean), recursive=True)
+
+
+def _apply_glob_download_op(
+    transport: TransferTransport,
+    role: Role,
+    local_path: str,
+    remote_pattern: str,
+) -> PayloadResult:
+    expand = transport.ssh(role, (_remote_glob_expand_cmd(remote_pattern),))
+    if expand.returncode != 0:
+        return expand
+    raw = expand.stdout.decode("utf-8", errors="replace")
+    matches = list(dict.fromkeys(line.strip() for line in raw.splitlines() if line.strip()))
+    if not matches:
+        raise TransferApplyError(
+            "remote glob matched no paths: {0}".format(remote_pattern)
+        )
+
+    local_is_file = _local_target_is_file(local_path)
+    if len(matches) == 1 and local_is_file and not matches[0].endswith("/"):
+        return _apply_concrete_download_op(transport, role, local_path, matches[0])
+
+    dest_dir = Path(local_path).parent if local_is_file else Path(local_path.rstrip("/") or "/")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    last_result = PayloadResult(0, b"", b"")
+    for remote_match in matches:
+        if remote_match.endswith("/"):
+            last_result = _apply_concrete_download_op(
+                transport, role, str(dest_dir), remote_match
+            )
+        else:
+            leaf = os.path.basename(remote_match.rstrip("/"))
+            if not leaf:
+                continue
+            last_result = _apply_concrete_download_op(
+                transport, role, str(dest_dir / leaf), remote_match
+            )
+        if last_result.returncode != 0:
+            return last_result
+    return last_result
+
+
+def apply_download_op(
+    transport: TransferTransport,
+    role: Role,
+    local_path: str,
+    remote_path: str,
+) -> PayloadResult:
+    remote_clean = remote_path.rstrip("/")
+    if _has_glob(remote_clean):
+        return _apply_glob_download_op(transport, role, local_path, remote_clean)
+    return _apply_concrete_download_op(transport, role, local_path, remote_path)
 
 
 def apply_transfer_ops(

@@ -16,7 +16,7 @@ description: >-
 1. **是否要超算。** 建连、传文件、远端命令、配额、交作业 → 要。求解器本地改代码、画图、写论文 → 停。改连接层 module → 走「改连接层 module」，不走本列。完成：已判定要、不要、或改 module。
 2. **读外仓指针。** 打开工作面 `config/hpc.toml`（不入库），取 `ai_hpc_root`（单仓根的 WSL 路径）和 `default_cluster`。工作点名了集群就用点名的。没有该文件或没有 `ai_hpc_root` → [失败](#失败)。完成：已有单仓根路径和集群名。
 3. **封装优先。** 在工作面里找覆盖本工作的薄封装（读指针、子进程调 `hpc.sh`）。找到 → 走封装。没有 → 下一步。完成：已走封装，或已确认工作面没有覆盖本工作的薄封装。
-4. **直调 WSL 入口。** 只调 `"$ai_hpc_root/scripts/hpc.sh"`。直调前读 `$ai_hpc_root/docs/consumer_contract.md`，或无参跑 `hpc.sh` 看用法。本说明书不维护 action 名单。传输优先 `transfer-apply`（外仓 `hpc_transfer.toml`）。完成：命令已按契约发出，或已进入失败。
+4. **直调 WSL 入口。** 只调 `"$ai_hpc_root/scripts/hpc.sh"`（含清单校验 `manifest-validate`、传输、远端命令与配额；不直调内部 `scripts/*.py`）。直调前读 `$ai_hpc_root/docs/consumer_contract.md`，或无参跑 `hpc.sh` 看用法。本说明书不维护 action 名单。传输优先 `transfer-apply`（外仓 `hpc_transfer.toml`）。完成：命令已按契约发出，或已进入失败。
 
 ## 失败
 
@@ -34,7 +34,7 @@ description: >-
 
 会话根和科学工作留在工作面。
 
-建连和传输经 `hpc.sh`（或覆盖同一工作的薄封装），不经 `ssh`/`scp`。
+建连、清单校验、配额与传输均经 `hpc.sh`（或覆盖同一工作的薄封装），不经 `ssh`/`scp`，也不从工作面直调内部 `scripts/*.py`。
 
 Windows 修路经 `hpc.sh`（如 `repair-routes-elevated`）。
 
